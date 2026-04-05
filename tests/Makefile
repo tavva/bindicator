@@ -2,7 +2,15 @@ CXX = g++
 CXXFLAGS = -std=c++17 -Wall -I./mocks -I./mocks/freertos -I.. -DTESTING $(shell pkg-config --cflags gtest)
 GTEST_FLAGS = $(shell pkg-config --libs gtest gtest_main) -pthread
 
-TEST_SRCS = unit/utils_test.cpp \
+# Rewrite tests — add source files here as they are created
+REWRITE_TEST_SRCS =
+REWRITE_IMPL_SRCS =
+
+REWRITE_OBJS = $(REWRITE_TEST_SRCS:.cpp=.o) $(REWRITE_IMPL_SRCS:.cpp=.o)
+REWRITE_BIN = unit/rewrite_test_runner
+
+# Legacy tests (kept until rewrite is complete)
+LEGACY_TEST_SRCS = unit/utils_test.cpp \
             unit/bindicator_test.cpp \
             unit/time_manager_test.cpp \
             unit/config_manager_test.cpp \
@@ -14,21 +22,29 @@ TEST_SRCS = unit/utils_test.cpp \
             ../time_manager.cpp \
             ../config_manager.cpp
 
-TEST_OBJS = $(TEST_SRCS:.cpp=.o)
-TEST_BINS = unit/test_runner
+LEGACY_OBJS = $(LEGACY_TEST_SRCS:.cpp=.o)
+LEGACY_BIN = unit/test_runner
 
-.PHONY: all clean test
+.PHONY: all clean test test-legacy test-rewrite
 
-all: $(TEST_BINS)
+all: test
 
-$(TEST_BINS): $(TEST_OBJS)
-	$(CXX) $(TEST_OBJS) -o $@ $(GTEST_FLAGS)
+test: test-legacy
+
+test-rewrite: $(REWRITE_BIN)
+	./$(REWRITE_BIN)
+
+test-legacy: $(LEGACY_BIN)
+	./$(LEGACY_BIN)
+
+$(REWRITE_BIN): $(REWRITE_OBJS)
+	$(CXX) $(REWRITE_OBJS) -o $@ $(GTEST_FLAGS)
+
+$(LEGACY_BIN): $(LEGACY_OBJS)
+	$(CXX) $(LEGACY_OBJS) -o $@ $(GTEST_FLAGS)
 
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-test: $(TEST_BINS)
-	./unit/test_runner
-
 clean:
-	rm -f $(TEST_OBJS) $(TEST_BINS) 
+	rm -f $(REWRITE_OBJS) $(LEGACY_OBJS) $(REWRITE_BIN) $(LEGACY_BIN)
