@@ -32,7 +32,7 @@ git checkout -b rewrite
 **Step 2: Create new directories**
 
 ```bash
-mkdir -p platform platform_esp32 platform_simulator services app tests/fakes
+mkdir -p platform platform_esp32 services app tests/fakes simulator/platform_simulator
 ```
 
 **Step 3: Create a minimal test Makefile for the new code**
@@ -41,7 +41,7 @@ Create `tests/Makefile` — replace the existing one. The old tests reference ol
 
 ```makefile
 CXX = g++
-CXXFLAGS = -std=c++17 -Wall -I.. -I../tests/fakes -DTESTING $(shell pkg-config --cflags gtest)
+CXXFLAGS = -std=c++17 -Wall -I.. -I. -DTESTING $(shell pkg-config --cflags gtest)
 GTEST_FLAGS = $(shell pkg-config --libs gtest gtest_main) -pthread
 
 # New rewrite tests — add source files here as they are created
@@ -175,6 +175,8 @@ struct BinType {
 // ABOUTME: Bindicator state machine states
 // ABOUTME: Defines all possible device states and string conversion
 #pragma once
+
+#include <cstring>
 
 enum class BindicatorState {
     LOADING,
@@ -312,6 +314,8 @@ public:
     virtual bool isConnected() = 0;
     virtual void startAP(const std::string& name) = 0;
     virtual void stopAP() = 0;
+    virtual void startMDNS(const std::string& hostname) = 0;
+    virtual void stopMDNS() = 0;
 
     virtual HttpResponse get(const std::string& url, const Headers& headers = {}) = 0;
     virtual HttpResponse post(const std::string& url, const std::string& body,
@@ -668,6 +672,7 @@ public:
     bool connected = false;
     bool apActive = false;
     std::string apName;
+    std::string mdnsHostname;
     std::vector<RecordedRequest> requests;
     std::queue<HttpResponse> getResponses;
     std::queue<HttpResponse> postResponses;
@@ -679,6 +684,8 @@ public:
     bool isConnected() override { return connected; }
     void startAP(const std::string& name) override { apActive = true; apName = name; }
     void stopAP() override { apActive = false; apName.clear(); }
+    void startMDNS(const std::string& hostname) override { mdnsHostname = hostname; }
+    void stopMDNS() override { mdnsHostname.clear(); }
 
     HttpResponse get(const std::string& url, const Headers& headers = {}) override {
         requests.push_back({"GET", url, "", headers});
@@ -742,9 +749,29 @@ public:
         port = p;
     }
 
-    HttpResponse simulateRequest(const std::string& path,
+    HttpResponse simulateRequest(const std::string& fullPath,
                                  const std::string& method = "GET",
                                  const std::string& body = "") {
+        // Split path and query string
+        std::string path = fullPath;
+        std::map<std::string, std::string> params;
+        auto qPos = fullPath.find('?');
+        if (qPos != std::string::npos) {
+            path = fullPath.substr(0, qPos);
+            std::string query = fullPath.substr(qPos + 1);
+            size_t pos = 0;
+            while (pos < query.size()) {
+                size_t ampPos = query.find('&', pos);
+                std::string pair = query.substr(pos,
+                    ampPos == std::string::npos ? std::string::npos : ampPos - pos);
+                auto eqPos = pair.find('=');
+                if (eqPos != std::string::npos) {
+                    params[pair.substr(0, eqPos)] = pair.substr(eqPos + 1);
+                }
+                pos = (ampPos == std::string::npos) ? query.size() : ampPos + 1;
+            }
+        }
+
         auto it = routes.find(path);
         if (it == routes.end()) return {404, "Not found"};
         if (it->second.method != method) return {405, "Method not allowed"};
@@ -752,6 +779,7 @@ public:
         req.method = method;
         req.path = path;
         req.body = body;
+        req.params = params;
         return it->second.handler(req);
     }
 };
@@ -874,12 +902,14 @@ git add -A && git commit -m "Add test fakes for all platform abstractions"
 // ABOUTME: Covers defaults, getters/setters, bin type serialisation, isConfigured
 #include <gtest/gtest.h>
 #include "fakes/fake_storage.h"
+#include "fakes/fake_log.h"
 #include "services/config_service.h"
 
 class ConfigServiceTest : public ::testing::Test {
 protected:
     FakeStorage storage;
-    ConfigService config{storage};
+    FakeLog log;
+    ConfigService config{storage, log};
 };
 
 TEST_F(ConfigServiceTest, DefaultWifiCredentials) {
@@ -956,7 +986,7 @@ TEST_F(ConfigServiceTest, IsConfiguredRequiresAll) {
 TEST_F(ConfigServiceTest, PersistsToStorage) {
     config.setWifiSSID("net");
     // Create a new ConfigService reading from the same storage
-    ConfigService config2(storage);
+    ConfigService config2(storage, log);
     EXPECT_EQ(config2.getWifiSSID(), "net");
 }
 ```
@@ -983,13 +1013,14 @@ Expected: FAIL — `config_service.h` not found.
 #pragma once
 
 #include "platform/storage.h"
+#include "platform/log.h"
 #include "app/bin_type.h"
 #include <string>
 #include <vector>
 
 class ConfigService {
 public:
-    explicit ConfigService(Storage& storage);
+    ConfigService(Storage& storage, Log& log);
 
     std::string getWifiSSID() const;
     void setWifiSSID(const std::string& ssid);
@@ -1045,7 +1076,10 @@ const char* ConfigService::DEFAULT_BIN_TYPES_JSON =
     R"([{"name":"recycling","pattern":"(recycling)","r":0,"g":255,"b":0},)"
     R"({"name":"rubbish","pattern":"(rubbish)","r":255,"g":0,"b":0}])";
 
-ConfigService::ConfigService(Storage& storage) : storage_(storage) {}
+ConfigService::ConfigService(Storage& storage, Log& log) : storage_(storage) {
+    // Log is stored for future use; not used in current implementation
+    (void)log;
+}
 
 std::string ConfigService::getWifiSSID() const {
     return storage_.getString(KEY_WIFI_SSID);
@@ -1187,6 +1221,7 @@ git add -A && git commit -m "Add ConfigService with bin type serialisation"
 #include "fakes/fake_network.h"
 #include "fakes/fake_storage.h"
 #include "fakes/fake_clock.h"
+#include "fakes/fake_log.h"
 #include "services/auth_service.h"
 
 class AuthServiceTest : public ::testing::Test {
@@ -1194,7 +1229,8 @@ protected:
     FakeNetwork network;
     FakeStorage storage;
     FakeClock clock;
-    AuthService auth{network, storage, clock, "client_id", "client_secret", "https://redirect"};
+    FakeLog log;
+    AuthService auth{network, storage, clock, log, "client_id", "client_secret", "https://redirect"};
 };
 
 TEST_F(AuthServiceTest, NotAuthorisedWhenNoRefreshToken) {
@@ -1223,10 +1259,12 @@ TEST_F(AuthServiceTest, GetAccessTokenRefreshesWhenExpired) {
 
 TEST_F(AuthServiceTest, GetAccessTokenReturnsCachedWhenValid) {
     storage.putString("oauth_refresh_token", "refresh_tok");
+    clock.utcTime = 1000;
     network.enqueuePost(200,
         R"({"access_token":"cached","expires_in":3600})");
 
     auth.getAccessToken();  // first call refreshes
+    clock.utcTime = 2000;   // still within 3600s expiry
     std::string token = auth.getAccessToken();  // second call uses cache
     EXPECT_EQ(token, "cached");
     EXPECT_EQ(network.requests.size(), 1u);  // only one HTTP call
@@ -1234,14 +1272,26 @@ TEST_F(AuthServiceTest, GetAccessTokenReturnsCachedWhenValid) {
 
 TEST_F(AuthServiceTest, GetAccessTokenRefreshesWhenCacheExpires) {
     storage.putString("oauth_refresh_token", "refresh_tok");
+    clock.utcTime = 1000;
     network.enqueuePost(200, R"({"access_token":"first","expires_in":3600})");
     network.enqueuePost(200, R"({"access_token":"second","expires_in":3600})");
 
     auth.getAccessToken();
-    clock.advanceMs(3601 * 1000);  // expire the token
+    clock.utcTime = 5000;  // past 1000 + 3600 = 4600 expiry
     std::string token = auth.getAccessToken();
     EXPECT_EQ(token, "second");
     EXPECT_EQ(network.requests.size(), 2u);
+}
+
+TEST_F(AuthServiceTest, PersistsTokensToStorage) {
+    storage.putString("oauth_refresh_token", "refresh_tok");
+    clock.utcTime = 1000;
+    network.enqueuePost(200,
+        R"({"access_token":"persisted","expires_in":3600})");
+
+    auth.getAccessToken();
+    EXPECT_EQ(storage.getString("oauth_access_token"), "persisted");
+    EXPECT_EQ(storage.getString("oauth_token_expiry"), "4600");
 }
 
 TEST_F(AuthServiceTest, HandleCallbackStoresRefreshToken) {
@@ -1262,10 +1312,20 @@ TEST_F(AuthServiceTest, HandleCallbackReturnsFalseOnError) {
     EXPECT_FALSE(auth.isAuthorised());
 }
 
-TEST_F(AuthServiceTest, StartAuthFlowReturnsUrl) {
-    std::string url = auth.startAuthFlow();
-    EXPECT_NE(url.find("client_id"), std::string::npos);
-    EXPECT_NE(url.find("redirect"), std::string::npos);
+TEST_F(AuthServiceTest, StartAuthFlowReturnsUrlWithEncodedState) {
+    std::string url = auth.startAuthFlow("192.168.4.1");
+    EXPECT_NE(url.find("client_id="), std::string::npos);
+    // state param should be URL-encoded (& becomes %26, = becomes %3D, / becomes %2F)
+    EXPECT_NE(url.find("state=device_ip"), std::string::npos);
+    EXPECT_NE(url.find("callback_path"), std::string::npos);
+    // Verify the whole thing is URL-encoded (no raw & inside state value)
+    auto statePos = url.find("state=");
+    auto nextParam = url.find("&", statePos);
+    std::string stateValue = url.substr(statePos + 6,
+        nextParam == std::string::npos ? std::string::npos : nextParam - statePos - 6);
+    // The encoded state should not contain raw '&' or '/'
+    EXPECT_EQ(stateValue.find("&"), std::string::npos);
+    EXPECT_EQ(stateValue.find("/"), std::string::npos);
 }
 ```
 
@@ -1295,16 +1355,17 @@ Expected: FAIL — `auth_service.h` not found.
 #include "platform/network.h"
 #include "platform/storage.h"
 #include "platform/clock.h"
+#include "platform/log.h"
 #include <string>
 
 class AuthService {
 public:
-    AuthService(Network& network, Storage& storage, Clock& clock,
+    AuthService(Network& network, Storage& storage, Clock& clock, Log& log,
                 const std::string& clientId, const std::string& clientSecret,
                 const std::string& redirectUri);
 
     std::string getAccessToken();
-    std::string startAuthFlow();
+    std::string startAuthFlow(const std::string& deviceIp);
     bool handleCallback(const std::string& code);
     bool isAuthorised() const;
 
@@ -1316,10 +1377,11 @@ private:
     std::string clientSecret_;
     std::string redirectUri_;
 
-    std::string cachedAccessToken_;
-    uint32_t tokenExpiryMs_ = 0;
-
     bool refreshAccessToken();
+
+    static const char* KEY_ACCESS_TOKEN;
+    static const char* KEY_TOKEN_EXPIRY;
+    static const char* KEY_REFRESH_TOKEN;
 
     static const char* TOKEN_ENDPOINT;
     static const char* AUTH_ENDPOINT;
@@ -1333,36 +1395,49 @@ private:
 // ABOUTME: All HTTP goes through the Network abstraction
 #include "auth_service.h"
 #include <sstream>
+#include <iomanip>
+#include <cctype>
 
 const char* AuthService::TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const char* AuthService::AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const char* AuthService::SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 
 AuthService::AuthService(Network& network, Storage& storage, Clock& clock,
-                         const std::string& clientId, const std::string& clientSecret,
+                         Log& log, const std::string& clientId,
+                         const std::string& clientSecret,
                          const std::string& redirectUri)
     : network_(network), storage_(storage), clock_(clock),
-      clientId_(clientId), clientSecret_(clientSecret), redirectUri_(redirectUri) {}
+      clientId_(clientId), clientSecret_(clientSecret), redirectUri_(redirectUri) {
+    (void)log;
+}
+
+const char* AuthService::KEY_ACCESS_TOKEN = "oauth_access_token";
+const char* AuthService::KEY_TOKEN_EXPIRY = "oauth_token_expiry";
+const char* AuthService::KEY_REFRESH_TOKEN = "oauth_refresh_token";
 
 bool AuthService::isAuthorised() const {
-    return !storage_.getString("oauth_refresh_token").empty();
+    return !storage_.getString(KEY_REFRESH_TOKEN).empty();
 }
 
 std::string AuthService::getAccessToken() {
     if (!isAuthorised()) return "";
 
-    if (!cachedAccessToken_.empty() && clock_.millis() < tokenExpiryMs_) {
-        return cachedAccessToken_;
+    // Check persisted token first
+    std::string cached = storage_.getString(KEY_ACCESS_TOKEN);
+    std::string expiryStr = storage_.getString(KEY_TOKEN_EXPIRY, "0");
+    time_t expiry = std::stol(expiryStr);
+    if (!cached.empty() && clock_.now() < expiry) {
+        return cached;
     }
 
     if (refreshAccessToken()) {
-        return cachedAccessToken_;
+        return storage_.getString(KEY_ACCESS_TOKEN);
     }
     return "";
 }
 
 bool AuthService::refreshAccessToken() {
-    std::string refreshToken = storage_.getString("oauth_refresh_token");
+    std::string refreshToken = storage_.getString(KEY_REFRESH_TOKEN);
     if (refreshToken.empty()) return false;
 
     std::string body = "client_id=" + clientId_ +
@@ -1392,11 +1467,14 @@ bool AuthService::refreshAccessToken() {
         return std::stoi(resp.body.substr(start));
     };
 
-    cachedAccessToken_ = extractString("access_token");
+    std::string accessToken = extractString("access_token");
     int expiresIn = extractInt("expires_in");
-    tokenExpiryMs_ = clock_.millis() + (expiresIn * 1000);
+    time_t expiry = clock_.now() + expiresIn;
 
-    return !cachedAccessToken_.empty();
+    storage_.putString(KEY_ACCESS_TOKEN, accessToken);
+    storage_.putString(KEY_TOKEN_EXPIRY, std::to_string(expiry));
+
+    return !accessToken.empty();
 }
 
 bool AuthService::handleCallback(const std::string& code) {
@@ -1428,25 +1506,48 @@ bool AuthService::handleCallback(const std::string& code) {
     };
 
     std::string refreshToken = extractString("refresh_token");
-    cachedAccessToken_ = extractString("access_token");
+    std::string accessToken = extractString("access_token");
     int expiresIn = extractInt("expires_in");
-    tokenExpiryMs_ = clock_.millis() + (expiresIn * 1000);
+    time_t expiry = clock_.now() + expiresIn;
 
     if (!refreshToken.empty()) {
-        storage_.putString("oauth_refresh_token", refreshToken);
+        storage_.putString(KEY_REFRESH_TOKEN, refreshToken);
+    }
+    if (!accessToken.empty()) {
+        storage_.putString(KEY_ACCESS_TOKEN, accessToken);
+        storage_.putString(KEY_TOKEN_EXPIRY, std::to_string(expiry));
     }
 
-    return !refreshToken.empty() && !cachedAccessToken_.empty();
+    return !refreshToken.empty() && !accessToken.empty();
 }
 
-std::string AuthService::startAuthFlow() {
+// URL-encode a string for use in query parameters
+static std::string urlEncode(const std::string& value) {
+    std::ostringstream encoded;
+    encoded.fill('0');
+    encoded << std::hex;
+    for (char c : value) {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            encoded << c;
+        } else {
+            encoded << '%' << std::setw(2) << std::uppercase << (int)(unsigned char)c;
+        }
+    }
+    return encoded.str();
+}
+
+std::string AuthService::startAuthFlow(const std::string& deviceIp) {
+    // The cloud function expects a state param with device_ip and callback_path.
+    // It redirects the browser back to http://<device_ip>/oauth_callback?code=...
+    std::string state = "device_ip=" + deviceIp + "&callback_path=/oauth_callback";
     return std::string(AUTH_ENDPOINT) +
-           "?client_id=" + clientId_ +
-           "&redirect_uri=" + redirectUri_ +
+           "?client_id=" + urlEncode(clientId_) +
+           "&redirect_uri=" + urlEncode(redirectUri_) +
            "&response_type=code" +
-           "&scope=" + SCOPE +
+           "&scope=" + urlEncode(SCOPE) +
            "&access_type=offline" +
-           "&prompt=consent";
+           "&prompt=consent" +
+           "&state=" + urlEncode(state);
 }
 ```
 
@@ -1547,6 +1648,7 @@ git add -A && git commit -m "Extract shared JSON helpers from services"
 #include "fakes/fake_network.h"
 #include "fakes/fake_storage.h"
 #include "fakes/fake_clock.h"
+#include "fakes/fake_log.h"
 #include "services/calendar_service.h"
 #include "services/auth_service.h"
 #include "services/config_service.h"
@@ -1556,9 +1658,10 @@ protected:
     FakeNetwork network;
     FakeStorage storage;
     FakeClock clock;
-    AuthService auth{network, storage, clock, "cid", "cs", "https://redir"};
-    ConfigService config{storage};
-    CalendarService calendar{network, auth, config, clock};
+    FakeLog log;
+    AuthService auth{network, storage, clock, log, "cid", "cs", "https://redir"};
+    ConfigService config{storage, log};
+    CalendarService calendar{network, auth, config, clock, log};
 
     void authorise() {
         storage.putString("oauth_refresh_token", "rt");
@@ -1669,6 +1772,7 @@ Expected: FAIL.
 
 #include "platform/network.h"
 #include "platform/clock.h"
+#include "platform/log.h"
 #include "services/auth_service.h"
 #include "services/config_service.h"
 #include "app/calendar_result.h"
@@ -1679,7 +1783,7 @@ Expected: FAIL.
 class CalendarService {
 public:
     CalendarService(Network& network, AuthService& auth,
-                    ConfigService& config, Clock& clock);
+                    ConfigService& config, Clock& clock, Log& log);
 
     CalendarResult checkToday();
     std::vector<std::pair<std::string, std::string>> listCalendars();
@@ -1853,7 +1957,15 @@ Tests using FakeHttpServer's `simulateRequest()`:
 - POST `/api/calendar` sets calendar ID
 - GET `/api/config/bins` returns bin types
 - POST `/api/config/bins` sets bin types
+- GET `/oauth_callback?code=xxx` exchanges code via AuthService
+- GET `/oauth` returns auth initiation page with correct auth URL
 - GET `/` returns HTML page
+
+The OAuth routes must match the cloud function contract: the cloud function
+redirects the browser to `http://<device_ip>/oauth_callback?code=<code>`. The
+WebServer registers a handler for `/oauth_callback` that calls
+`AuthService::handleCallback(code)`. The `/oauth` route calls
+`AuthService::startAuthFlow(deviceIp)` to generate the Google auth URL.
 
 **Step 2: Run tests to verify failure**
 
@@ -1879,21 +1991,41 @@ git add -A && git commit -m "Add WebServer service with setup and status routes"
 - Create: `platform/mailbox.h` (API definition)
 - Create: `tests/fakes/fake_mailbox.h` (synchronous test implementation)
 
+**Mailbox semantics (all implementations must follow):**
+- `send(item)` — if the queue is full, the oldest item is silently dropped to
+  make room. This is fire-and-forget for the producer. On ESP32 this uses
+  `xQueueOverwrite`-style semantics for capacity-1 mailboxes and
+  `xQueueSend` with `xQueueReceive` drain for larger ones.
+- `receive(item, timeoutMs)` — blocks up to `timeoutMs` waiting for an item.
+  Returns true if an item was received, false on timeout. In test fakes,
+  blocking is not needed — returns immediately.
+
+**Three implementations, one API:**
+
+1. **Test fake** (`tests/fakes/fake_mailbox.h`): `std::queue<T>`, no threading.
+   `send()` pushes, drops oldest if over capacity. `receive()` pops or returns
+   false immediately.
+2. **ESP32** (`platform_esp32/esp32_mailbox.h`): wraps `xQueueCreate`,
+   `xQueueSend`, `xQueueReceive` with `pdMS_TO_TICKS(timeoutMs)`.
+3. **Simulator** (`simulator/platform_simulator/sim_mailbox.h`): `std::queue<T>` +
+   `std::mutex` + `std::condition_variable`. `receive()` uses
+   `wait_for(timeoutMs)`.
+
+The build system selects the implementation via include paths. `platform/mailbox.h`
+is the API header that `#include`s the platform-specific one via a build define.
+
 **Step 1: Write failing tests**
 
-Test the test mailbox itself:
+Test the test mailbox:
 - `send()` then `receive()` returns the item
 - `receive()` with empty mailbox and zero timeout returns false
-- Multiple sends are received in order
-- Capacity is respected (oldest items dropped or blocked)
+- Multiple sends are received in FIFO order
+- When over capacity, oldest item is dropped
 
-**Step 2: Implement**
+**Step 2: Implement all three**
 
-`platform/mailbox.h` — declares the `Mailbox<T>` template API.
-
-`tests/fakes/fake_mailbox.h` — synchronous implementation using
-`std::queue<T>`. No threading, no blocking. `receive()` returns immediately
-with whatever is in the queue.
+Create `platform/mailbox.h`, `tests/fakes/fake_mailbox.h`,
+`platform_esp32/esp32_mailbox.h`, and `simulator/platform_simulator/sim_mailbox.h`.
 
 **Step 3: Run tests**
 
@@ -1917,12 +2049,17 @@ The App container wires everything together. This is the integration point.
 **Step 1: Write failing tests (integration)**
 
 Tests wire up all fakes and verify end-to-end flows:
-- Boot with no config → enters SETUP state
-- Boot with valid config → enters LOADING, then IDLE after calendar check
+- Boot with no config → enters SETUP state, AP started
+- Boot with valid config → connects WiFi, syncs time, sets timezone, checks calendar → IDLE
 - Calendar check finds bins → enters BIN_DUE, renderer notified
 - Button press in BIN_DUE → enters COMPLETED
-- Reset hour passes in COMPLETED → triggers re-check
-- WiFi disconnects → enters ERROR_WIFI
+- Reset hour passes in COMPLETED → triggers re-check (not just IDLE)
+- WiFi disconnects → enters ERROR_WIFI, AP started as fallback
+- WiFi reconnects after ERROR_WIFI → AP stopped, resumes normal operation
+- SETUP state keeps AP active even after STA connects
+- Leaving SETUP with STA connected → AP stopped
+- Timezone is applied from ConfigService on boot
+- NTP sync happens before any calendar check
 
 These tests exercise `App::setup()` and `App::loop()` with all services and
 fakes wired together.
@@ -1933,10 +2070,26 @@ fakes wired together.
 
 `app/app.h` and `app/app.cpp`:
 - Constructor takes all platform abstractions + mailboxes
-- `setup()` creates services in dependency order, creates state machine, creates
-  renderer, starts tasks
-- `loop()` polls input, checks calendar mailbox for results, checks reset hour,
-  handles web server requests, detects state changes and pushes to render mailbox
+- `setup()`:
+  1. Creates ConfigService, reads timezone, calls `clock.setTimezone()`
+  2. If WiFi credentials exist: `network.connect()`, `clock.syncTime()`,
+     `network.startMDNS("bindicator")`
+  3. If no credentials or connect fails: `network.startAP("Bindicator Setup")`
+  4. Creates AuthService, CalendarService
+  5. Creates Bindicator state machine
+  6. If not fully configured: `transitionTo(SETUP)`, ensure AP is active
+  7. Creates WebServer, registers routes, calls `httpServer.begin()`
+  8. Creates Renderer
+  9. Starts render task and calendar task
+- `loop()`:
+  1. Poll input for button events
+  2. Read calendar mailbox for results → update state machine
+  3. Check reset hour → trigger re-check if needed
+  4. Check WiFi connectivity → enter/leave ERROR_WIFI, manage AP fallback
+  5. Manage AP: active in SETUP and ERROR_WIFI, off otherwise
+  6. Manage mDNS: start when STA connects, stop when STA disconnects
+  7. `httpServer.handleClient()`
+  7. Detect state changes → push to render mailbox
 
 **Step 4: Run tests to verify they pass**
 
@@ -1986,7 +2139,28 @@ delegates `setup()` and `loop()`.
 
 **Step 3: Update root Makefile**
 
-Adjust Arduino CLI compile command to include the new source directories.
+Arduino CLI automatically compiles all `.cpp` files in the sketch directory and
+its subdirectories. The new directories (`platform/`, `platform_esp32/`,
+`services/`, `app/`) are subdirectories of the sketch root, so they are picked
+up automatically. No special configuration needed.
+
+The `simulator/platform_simulator/` directory lives under `simulator/` (not the
+sketch root), so it is excluded from the Arduino build automatically.
+
+The `tests/` directory must not contain `.cpp` files that Arduino CLI would try
+to compile. The test fakes include platform headers — these compile under
+`-DTESTING` but the Arduino build does not use that flag. Ensure test-only
+files stay under `tests/` which Arduino CLI ignores (it skips directories
+starting with `.` or named `test`/`tests`).
+
+Add `--build-property "build.extra_flags=-DESP32_PLATFORM"` to the compile
+command so ESP32-specific includes can be conditionally selected in
+`platform/mailbox.h`:
+```makefile
+compile:
+	@${CLI} -v compile --fqbn $(BOARD) \
+	  --build-property "build.extra_flags=-DESP32_PLATFORM" $(SKETCH)
+```
 
 **Step 4: Verify it compiles**
 
@@ -2004,15 +2178,15 @@ git add -A && git commit -m "Add ESP32 platform implementations"
 ### Task 14: Simulator platform implementations
 
 **Files:**
-- Create: `platform_simulator/sim_display.h` and `.cpp`
-- Create: `platform_simulator/sim_network.h` and `.cpp`
-- Create: `platform_simulator/sim_http_server.h` and `.cpp`
-- Create: `platform_simulator/sim_storage.h` and `.cpp`
-- Create: `platform_simulator/sim_input.h` and `.cpp`
-- Create: `platform_simulator/sim_clock.h` and `.cpp`
-- Create: `platform_simulator/sim_task_runner.h` and `.cpp`
-- Create: `platform_simulator/sim_log.h` and `.cpp`
-- Create: `platform_simulator/sim_mailbox.h`
+- Create: `simulator/platform_simulator/sim_display.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_network.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_http_server.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_storage.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_input.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_clock.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_task_runner.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_log.h` and `.cpp`
+- Create: `simulator/platform_simulator/sim_mailbox.h`
 - Create: `simulator/main.cpp` (new entry point)
 
 Port from existing simulator code:
@@ -2051,25 +2225,55 @@ git add -A && git commit -m "Add simulator platform implementations"
 ### Task 15: Migration support
 
 **Files:**
-- Modify: `services/config_service.h` and `.cpp`
-- Create: `tests/unit/migration_test.cpp`
+- Create: `platform_esp32/legacy_migration.h` and `.cpp`
+- Modify: `platform_esp32/esp32_storage.h`
 
-Add one-time migration of legacy Preferences keys to ConfigService.
+The legacy migration is ESP32-specific because it reads from ESP32 Preferences
+namespaces (`system` and `oauth`) which the flat Storage abstraction cannot
+access. This runs once at boot in the ESP32 entry point, before the App is
+created.
 
-**Step 1: Write failing tests**
+**Step 1: Implement legacy_migration**
 
-Test that when legacy keys exist in specific namespaces (simulated via
-FakeStorage with prefixed keys like `system:wifi_ssid`), calling
-`ConfigService::migrateLegacy()` copies them to the new key format.
+`platform_esp32/legacy_migration.h`:
+```cpp
+// ABOUTME: One-time migration of legacy Preferences keys to new flat Storage
+// ABOUTME: Reads from old namespaces (system, oauth) and writes to Esp32Storage
+#pragma once
 
-**Step 2: Implement migrateLegacy()**
+class Esp32Storage;
 
-**Step 3: Run tests**
+void migrateLegacyPreferences(Esp32Storage& storage);
+```
+
+`platform_esp32/legacy_migration.cpp`:
+- Opens Preferences with namespace `system`, reads `wifi_ssid`, `wifi_pass`,
+  `calendar_id`, `state`, `completed_time`
+- Opens Preferences with namespace `oauth`, reads `refresh_token`
+- If new keys are empty but legacy keys exist, copies them:
+  - `system:wifi_ssid` → `wifi_ssid`
+  - `system:wifi_pass` → `wifi_password`
+  - `system:calendar_id` → `calendar_id`
+  - `system:state` → `device_state` (convert int to state string)
+  - `system:completed_time` → `completed_at` (convert int to string)
+  - `oauth:refresh_token` → `oauth_refresh_token`
+- Sets a `migration_done` flag so it only runs once
+
+**Step 2: Call migration from ESP32 entry point**
+
+In `bindicator.ino`, call `migrateLegacyPreferences(storage)` after creating
+Esp32Storage but before creating App.
+
+**Step 3: Verify it compiles**
+
+Run: `make compile`
+Expected: Compiles (can't unit test as it uses real Preferences, but the logic
+is simple reads and writes).
 
 **Step 4: Commit**
 
 ```bash
-git add -A && git commit -m "Add legacy key migration support"
+git add -A && git commit -m "Add ESP32-specific legacy key migration"
 ```
 
 ---

@@ -101,6 +101,8 @@ public:
     virtual bool isConnected() = 0;
     virtual void startAP(const String& name) = 0;
     virtual void stopAP() = 0;
+    virtual void startMDNS(const String& hostname) = 0;
+    virtual void stopMDNS() = 0;
 
     // HTTP
     virtual HttpResponse get(const String& url, const Headers& headers) = 0;
@@ -238,8 +240,8 @@ public:
 };
 ```
 
-The implementation is platform-selected at build time: `platform_esp32/mailbox.h`
-wraps FreeRTOS queues, `platform_simulator/mailbox.h` uses mutex + condition
+The implementation is platform-selected at build time: `platform_esp32/esp32_mailbox.h`
+wraps FreeRTOS queues, `simulator/platform_simulator/sim_mailbox.h` uses mutex + condition
 variable. The build system includes the correct platform header. Because
 `Mailbox` is a concrete class (not virtual), it avoids the C++ limitation that
 virtual functions cannot be templates.
@@ -321,8 +323,8 @@ default.
 
 ```json
 [
-  {"name": "recycling", "pattern": "(recycling)", "colour": "#00FF00"},
-  {"name": "rubbish", "pattern": "(rubbish)", "colour": "#FF0000"}
+  {"name": "recycling", "pattern": "(recycling)", "r": 0, "g": 255, "b": 0},
+  {"name": "rubbish", "pattern": "(rubbish)", "r": 255, "g": 0, "b": 0}
 ]
 ```
 
@@ -584,8 +586,8 @@ public:
 };
 ```
 
-ESP32 writes to Serial. Simulator writes to a log panel or stderr. Log level is
-configurable at runtime (stored in ConfigService).
+ESP32 writes to Serial. Simulator writes to a log panel or stderr. Log level
+defaults to INFO and can be changed at compile time via a build flag.
 
 Every service and the state machine receives a `Log` reference via its
 constructor. Replaces all scattered `Serial.println` calls.
@@ -658,11 +660,10 @@ chosen to preserve compatibility with existing deployed devices where possible.
 | `calendar_id` | string | `"primary"` | Matches current default to avoid breaking existing devices |
 | `reset_hour` | string (int) | `"3"` | Hour in local time (0-23) |
 | `timezone` | string | `"Europe/London"` | POSIX timezone identifier |
-| `bin_types` | string (JSON) | `[{"name":"recycling","pattern":"(recycling)","colour":"#00FF00"},{"name":"rubbish","pattern":"(rubbish)","colour":"#FF0000"}]` | |
+| `bin_types` | string (JSON) | `[{"name":"recycling","pattern":"(recycling)","r":0,"g":255,"b":0},{"name":"rubbish","pattern":"(rubbish)","r":255,"g":0,"b":0}]` | |
 | `oauth_refresh_token` | string | `""` | Migrated from `oauth:refresh_token` |
 | `oauth_access_token` | string | `""` | In-memory in current firmware; now persisted |
 | `oauth_token_expiry` | string (long) | `"0"` | Epoch seconds |
-| `log_level` | string | `"INFO"` | DEBUG, INFO, WARN, ERROR |
 
 ### State Keys
 
@@ -696,8 +697,8 @@ The current firmware uses two Preferences namespaces:
 **Namespace `oauth`:**
 `refresh_token`.
 
-On first boot after flashing, `ConfigService` checks whether legacy keys exist
-and migrates them to the new key format. Key mapping:
+On first boot after flashing, an ESP32-specific migration function reads legacy
+Preferences namespaces and writes values to the new flat Storage format. Key mapping:
 
 | Legacy (namespace:key) | New key |
 |---|---|
@@ -774,7 +775,7 @@ bindicator/
 │   ├── esp32_clock.cpp/h
 │   ├── esp32_task_runner.cpp/h
 │   └── esp32_mailbox.h        # FreeRTOS queue impl
-├── platform_simulator/
+├── simulator/platform_simulator/
 │   ├── sim_display.cpp/h
 │   ├── sim_network.cpp/h
 │   ├── sim_http_server.cpp/h
