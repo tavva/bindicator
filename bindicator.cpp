@@ -186,13 +186,15 @@ void Bindicator::initializeFromStorage() {
     if (state == BindicatorState::COMPLETED && isAfterResetTime()) {
         transitionTo(BindicatorState::LOADING);
     } else if (state == BindicatorState::ERROR_WIFI || state == BindicatorState::ERROR_API) {
-        Serial.println("Starting up in error state - resetting to allow immediate retry");
+        Serial.println("Starting up in error state - allowing immediate retry");
         lastErrorTime = 0;
-        transitionTo(BindicatorState::LOADING);
+        sendStateCommand(state);
     } else if (state == BindicatorState::RECYCLING_DUE) {
         lastCollectionState = CollectionState::RECYCLING_DUE;
+        sendStateCommand(state);
     } else if (state == BindicatorState::RUBBISH_DUE) {
         lastCollectionState = CollectionState::RUBBISH_DUE;
+        sendStateCommand(state);
     } else {
         sendStateCommand(state);
     }

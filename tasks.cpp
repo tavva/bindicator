@@ -119,9 +119,6 @@ void calendarTask(void* parameter) {
     const int TIME_SYNC_MAX_RETRIES = 10;
     const TickType_t TIME_SYNC_RETRY_DELAY = pdMS_TO_TICKS(30000);
 
-    Command cmd = CMD_SHOW_LOADING;
-    xQueueSend(commandQueue, &cmd, 0);
-
     // Initial delay to allow system to stabilize and load state
     vTaskDelay(pdMS_TO_TICKS(5000));
 

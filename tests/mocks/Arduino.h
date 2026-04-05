@@ -96,4 +96,6 @@ private:
 
 extern SerialClass Serial;
 
+unsigned long millis();
+
 #endif

@@ -12,4 +12,6 @@ typedef int BaseType_t;
 #define pdMS_TO_TICKS(xTimeInMs) ((TickType_t)(xTimeInMs))
 #define configMAX_PRIORITIES 25
 
+inline void vTaskDelay(TickType_t xTicksToDelay) {}
+
 #endif

@@ -1,4 +1,9 @@
 #include "Arduino.h"
 
-// Only define the Serial instance
 SerialClass Serial;
+
+static unsigned long mock_millis = 0;
+
+unsigned long millis() {
+    return mock_millis;
+}

@@ -216,6 +216,38 @@ TEST_F(BindicatorTest, ErrorStateHandling) {
     EXPECT_FALSE(Bindicator::shouldCheckCalendar());
 }
 
+TEST_F(BindicatorTest, InitializeFromStoragePreservesWifiError) {
+    Command cmd;
+    clearQueue();
+
+    // Simulate previous run ending in WiFi error
+    Bindicator::setErrorState(ErrorType::WIFI);
+    EXPECT_TRUE(xQueueReceive(commandQueue, &cmd, 0));
+    EXPECT_EQ(cmd, CMD_SHOW_ERROR_WIFI);
+    clearQueue();
+
+    // Simulate reboot — initializeFromStorage loads the persisted ERROR_WIFI
+    Bindicator::initializeFromStorage();
+    EXPECT_TRUE(xQueueReceive(commandQueue, &cmd, 0));
+    EXPECT_EQ(cmd, CMD_SHOW_ERROR_WIFI);
+    EXPECT_TRUE(Bindicator::isInErrorState());
+}
+
+TEST_F(BindicatorTest, InitializeFromStoragePreservesApiError) {
+    Command cmd;
+    clearQueue();
+
+    Bindicator::setErrorState(ErrorType::API);
+    EXPECT_TRUE(xQueueReceive(commandQueue, &cmd, 0));
+    EXPECT_EQ(cmd, CMD_SHOW_ERROR_API);
+    clearQueue();
+
+    Bindicator::initializeFromStorage();
+    EXPECT_TRUE(xQueueReceive(commandQueue, &cmd, 0));
+    EXPECT_EQ(cmd, CMD_SHOW_ERROR_API);
+    EXPECT_TRUE(Bindicator::isInErrorState());
+}
+
 TEST_F(BindicatorTest, StateTransitions) {
     Command cmd;
     EXPECT_TRUE(xQueueReceive(commandQueue, &cmd, 0));
