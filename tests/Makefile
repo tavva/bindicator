@@ -3,7 +3,7 @@ CXXFLAGS = -std=c++17 -Wall -I./mocks -I./mocks/freertos -I.. -DTESTING $(shell 
 GTEST_FLAGS = $(shell pkg-config --libs gtest gtest_main) -pthread
 
 # Rewrite tests — add source files here as they are created
-REWRITE_TEST_SRCS =
+REWRITE_TEST_SRCS = unit/types_compile_test.cpp
 REWRITE_IMPL_SRCS =
 
 REWRITE_OBJS = $(REWRITE_TEST_SRCS:.cpp=.o) $(REWRITE_IMPL_SRCS:.cpp=.o)
@@ -29,7 +29,7 @@ LEGACY_BIN = unit/test_runner
 
 all: test
 
-test: test-legacy
+test: test-rewrite test-legacy
 
 test-rewrite: $(REWRITE_BIN)
 	./$(REWRITE_BIN)
