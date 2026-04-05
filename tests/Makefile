@@ -1,5 +1,5 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -Wall -I./mocks -I./mocks/freertos -I.. -DTESTING $(shell pkg-config --cflags gtest)
+CXXFLAGS = -std=c++17 -Wall -I. -I./mocks -I./mocks/freertos -I.. -DTESTING $(shell pkg-config --cflags gtest)
 GTEST_FLAGS = $(shell pkg-config --libs gtest gtest_main) -pthread
 
 # Rewrite tests — add source files here as they are created

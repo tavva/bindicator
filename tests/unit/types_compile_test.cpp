@@ -21,6 +21,27 @@ TEST(TypesCompile, AllHeadersCompile) {
     SUCCEED();
 }
 
+#include "fakes/fake_storage.h"
+#include "fakes/fake_clock.h"
+#include "fakes/fake_display.h"
+#include "fakes/fake_input.h"
+#include "fakes/fake_network.h"
+#include "fakes/fake_http_server.h"
+#include "fakes/fake_task_runner.h"
+#include "fakes/fake_log.h"
+
+TEST(FakesCompile, AllFakesCompile) {
+    FakeStorage storage;
+    FakeClock clock;
+    FakeDisplay display;
+    FakeInput input;
+    FakeNetwork network;
+    FakeHttpServer httpServer;
+    FakeTaskRunner taskRunner;
+    FakeLog log;
+    SUCCEED();
+}
+
 TEST(RetryPolicy, DelayCalculation) {
     RetryPolicy policy{1000, 10000, 2.0};
     EXPECT_EQ(policy.delayForAttempt(0), 1000u);
