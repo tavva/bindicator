@@ -14,9 +14,9 @@ These decisions emerged from discussion and shape every layer of the design.
    externs, implicit init order, scattered HTTP) is pervasive enough that
    rewiring in place offers no advantage over starting clean.
 
-2. **Platform abstraction layer.** Display, network, storage, input, clock, and
-   task management are pure interfaces. ESP32 and the desktop simulator are both
-   platform targets — the simulator is not a mock of Arduino.
+2. **Platform abstraction layer.** Display, network, HTTP server, storage,
+   input, clock, and task management are pure interfaces. ESP32 and the desktop
+   simulator are both platform targets — the simulator is not a mock of Arduino.
 
 3. **Configurable bin types.** Bin types (name, calendar pattern, display
    colour) are user data, not hardcoded enums. The system supports any number of
@@ -24,12 +24,16 @@ These decisions emerged from discussion and shape every layer of the design.
 
 4. **Web server always running.** Setup and normal modes coexist. The device
    serves a status page and allows reconfiguration without entering a dedicated
-   setup mode.
+   setup mode. See "Network Reachability" section for how users reach the device
+   in each state.
 
-5. **Configurable reset hour.** The completed-to-idle transition defaults to
-   3am but is user-configurable.
+5. **Configurable reset hour.** The completed state resets at a configurable
+   hour (default 3am), triggering a fresh calendar check.
 
-6. **Dependency injection throughout.** No globals. A top-level `App` container
+6. **Local time throughout.** All time comparisons (reset hour, "today" for
+   calendar queries) use local time. Timezone is user-configurable.
+
+7. **Dependency injection throughout.** No globals. A top-level `App` container
    creates all components and passes dependencies via constructors.
 
 ---
@@ -46,8 +50,8 @@ Four layers. Each depends only on layers below it.
 │  Services        Calendar, auth, config,         │
 │                  web server                       │
 ├──────────────────────────────────────────────────┤
-│  Platform        Display, Network, Storage,      │
-│  Abstractions    Input, Clock, TaskRunner         │
+│  Platform        Display, Network, HttpServer,   │
+│  Abstractions    Storage, Input, Clock, TaskRunner│
 ├──────────────────────────────────────────────────┤
 │  Platform Impl   ESP32  │  Simulator             │
 │                  (build picks one)               │
@@ -149,16 +153,62 @@ public:
 Wall time and monotonic time. Keeps time concerns out of business logic.
 
 ```cpp
+struct LocalTime {
+    int hour;    // 0-23
+    int minute;  // 0-59
+    int year, month, day;
+};
+
 class Clock {
 public:
-    virtual time_t now() = 0;         // wall clock (UTC)
-    virtual uint32_t millis() = 0;    // monotonic, for intervals
-    virtual void syncTime() = 0;      // trigger NTP sync
+    virtual time_t now() = 0;            // absolute UTC epoch seconds
+    virtual LocalTime localNow() = 0;    // broken-down local time
+    virtual uint32_t millis() = 0;       // monotonic, for intervals
+    virtual void syncTime() = 0;         // trigger NTP sync
+    virtual void setTimezone(const String& tz) = 0;  // e.g. "Europe/London"
     virtual ~Clock() = default;
 };
 ```
 
+`now()` returns absolute UTC epoch seconds (used for persistence: `completed_at`,
+token expiry). `localNow()` returns broken-down local time (used for reset hour
+comparison and "today" calendar queries). The timezone is configured via
+`ConfigService` and applied at startup. The ESP32 implementation uses POSIX
+timezone support (`setenv("TZ", ...)`). The simulator uses the host's timezone
+by default.
+
 Tests inject a fake clock to make time-dependent logic deterministic.
+
+### HttpServer
+
+Serves HTTP requests. Provides route registration and request handling.
+
+```cpp
+struct HttpRequest {
+    String method;
+    String path;
+    String body;
+    Headers headers;
+    std::map<String, String> params;
+};
+
+using RouteHandler = std::function<HttpResponse(const HttpRequest&)>;
+
+class HttpServer {
+public:
+    virtual void on(const String& path, const String& method,
+                    RouteHandler handler) = 0;
+    virtual void handleClient() = 0;  // process pending requests
+    virtual void begin(uint16_t port = 80) = 0;
+    virtual ~HttpServer() = default;
+};
+```
+
+ESP32 implementation wraps `WebServer` from the Arduino library. Simulator
+implementation uses a lightweight HTTP library or socket-based server.
+
+Separated from `Network` because client HTTP (making requests) and server HTTP
+(handling requests) are distinct concerns with different platform dependencies.
 
 ### TaskRunner
 
@@ -170,14 +220,40 @@ public:
     virtual void createTask(std::function<void()> fn,
                             const char* name,
                             int core, int priority) = 0;
-    virtual QueueHandle createQueue(size_t size) = 0;
-    virtual void send(QueueHandle queue, const Event& item) = 0;
-    virtual bool receive(QueueHandle queue, Event& item,
-                         uint32_t timeoutMs) = 0;
     virtual void delay(uint32_t ms) = 0;
     virtual ~TaskRunner() = default;
 };
 ```
+
+**Mailboxes** are typed, thread-safe, single-producer/single-consumer channels.
+`Mailbox<T>` has a single API defined in `platform/mailbox.h`:
+
+```cpp
+template<typename T>
+class Mailbox {
+public:
+    Mailbox(size_t capacity);
+    void send(const T& item);
+    bool receive(T& item, uint32_t timeoutMs);
+};
+```
+
+The implementation is platform-selected at build time: `platform_esp32/mailbox.h`
+wraps FreeRTOS queues, `platform_simulator/mailbox.h` uses mutex + condition
+variable. The build system includes the correct platform header. Because
+`Mailbox` is a concrete class (not virtual), it avoids the C++ limitation that
+virtual functions cannot be templates.
+
+The entry point (`.ino` or `main.cpp`) creates the mailboxes and passes them
+into `App`, just like the other platform objects. `App` does not construct
+mailboxes itself. Two are used:
+
+1. **Calendar results mailbox** — the calendar task posts results; `App::loop()`
+   reads them and updates the state machine.
+2. **Renderer state queue** — `App::loop()` posts state changes; the Renderer
+   task reads them and updates the display.
+
+Each mailbox has exactly one writer and one reader.
 
 ---
 
@@ -212,14 +288,16 @@ Token storage uses `Storage` with keys like `oauth_refresh_token`,
 Dependencies: Network, AuthService, ConfigService
 ```
 
-One job: check what bins are due today.
+Checks what bins are due and provides calendar browsing for setup.
 
 - `checkToday()` — returns `std::vector<BinType>` of all matching bin types for
   today. Gets a valid token from AuthService, queries the Google Calendar API
   for today's events, matches event titles against configured bin type patterns.
+  Returns an empty vector if no bins are due.
+- `listCalendars()` — returns a list of the user's calendars (id, name). Used
+  during setup so the user can choose which calendar contains bin events.
 
-Returns an empty vector if no bins are due. Throws or returns an error if the
-API call fails (auth failure, network error).
+Returns an error if the API call fails (auth failure, network error).
 
 ### ConfigService
 
@@ -234,8 +312,9 @@ default.
 |---|---|---|
 | WiFi SSID | `wifi_ssid` | `""` |
 | WiFi password | `wifi_password` | `""` |
-| Calendar ID | `calendar_id` | `""` |
+| Calendar ID | `calendar_id` | `"primary"` |
 | Reset hour | `reset_hour` | `3` |
+| Timezone | `timezone` | `"Europe/London"` |
 | Bin types | `bin_types` | see below |
 
 **Bin types** are stored as serialised JSON:
@@ -256,7 +335,8 @@ are all present.
 ### WebServer
 
 ```
-Dependencies: Network, ConfigService, AuthService, CalendarService
+Dependencies: HttpServer, ConfigService, AuthService, CalendarService,
+              StateProvider
 ```
 
 Always running. Serves two sets of routes:
@@ -267,8 +347,23 @@ calendar selection. Available regardless of device state.
 **Status routes** — current state (which bins are due, last check time, error
 info). Lightweight JSON endpoint plus a simple HTML status page.
 
-The web server starts once at boot and never stops. Route handlers read current
-state from the other services. No create/destroy lifecycle.
+`StateProvider` is a read-only interface that the `Bindicator` state machine
+implements:
+
+```cpp
+class StateProvider {
+public:
+    virtual BindicatorState getState() const = 0;
+    virtual std::vector<BinType> getDueBins() const = 0;
+    virtual ~StateProvider() = default;
+};
+```
+
+The `WebServer` reads from `StateProvider` on each request. Since the web server
+runs in `App::loop()` on the main thread (the same thread that owns the state
+machine), no synchronisation is needed.
+
+The web server starts once at boot and never stops. No create/destroy lifecycle.
 
 ---
 
@@ -292,7 +387,8 @@ struct BinType {
 Dependencies: Clock, ConfigService
 ```
 
-The core state machine. Pure logic — no display, no network, no tasks.
+The core state machine. Pure logic — no display, no network, no tasks, no
+queues.
 
 **States:**
 
@@ -306,6 +402,19 @@ The core state machine. Pure logic — no display, no network, no tasks.
 | `ERROR_WIFI` | WiFi connection lost. Retrying with backoff. |
 | `ERROR_API` | Calendar API error. Retrying with backoff. |
 
+**Threading Model: Single Owner**
+
+Only one thread — the main loop (`App::loop()`) — may read or mutate the
+`Bindicator` state machine. No other thread touches it directly.
+
+The calendar task runs on a background thread (Core 0). When it finishes a
+check, it posts results to a thread-safe mailbox (see `TaskRunner` below).
+`App::loop()` reads the mailbox and calls `transitionTo()` based on the result.
+
+This eliminates the need for mutexes on the state machine. The only shared data
+structure is the mailbox, which is inherently thread-safe (FreeRTOS queue /
+pthread mutex+condvar).
+
 **Transitions:**
 
 All state changes go through `transitionTo(newState)`. This method:
@@ -313,43 +422,50 @@ All state changes go through `transitionTo(newState)`. This method:
 1. Validates the transition (rejects illegal ones).
 2. Records the old state.
 3. Updates the current state.
-4. Pushes a state-change event to the event queue.
+4. Persists the state to `Storage`.
 
-The state machine does not act on transitions — it only records state and emits
-events. Other components (Renderer, tasks) react to those events.
+After calling `transitionTo()`, `App::loop()` pushes a `StateChange` to the
+Renderer's queue (see "State Change Notification" below).
 
 **Key behaviours:**
 
-- `COMPLETED` transitions to `IDLE` when `Clock::now()` passes the configured
-  reset hour.
+- `COMPLETED` transitions to `LOADING` (not `IDLE`) when `Clock::localNow()`
+  passes the configured reset hour. The `App` loop detects this and triggers an
+  immediate calendar re-check, which sets the correct state (`IDLE` or
+  `BIN_DUE`) based on today's events. This avoids a window where the display
+  shows "no bins due" before the next scheduled poll.
 - Error states use exponential backoff: initial 30s, max 5min, 2x multiplier.
 - `markBinsDone()` transitions from `BIN_DUE` to `COMPLETED`.
 - `undoBinsDone()` transitions from `COMPLETED` back to `BIN_DUE`.
 
-### Events
+### State Change Notification
 
-State changes propagate through an event queue.
+The `App` loop polls `Bindicator::getState()` each tick. When it detects a
+change, it notifies all interested components:
 
 ```cpp
-struct Event {
-    EventType type;       // STATE_CHANGED, CHECK_REQUESTED, etc.
+struct StateChange {
     BindicatorState oldState;
     BindicatorState newState;
     std::vector<BinType> binTypes;  // populated when entering BIN_DUE
-    uint32_t timestamp;
 };
 ```
 
-The `Renderer` and `WebServer` consume events. The `TaskRunner` provides the
-queue.
+The `Renderer` receives state changes via a thread-safe queue (one queue per
+consumer). The `WebServer` reads current state directly from the state machine
+on each request — it does not need a queue since it runs in the main loop.
+
+This avoids the single-queue-multiple-consumer problem. Each consumer gets
+state changes through the mechanism that suits its threading model.
 
 ### Renderer
 
 ```
-Dependencies: Display, Clock, TaskRunner (runs on its own task)
+Dependencies: Display, Clock
 ```
 
-Subscribes to state-change events and drives the display. Owns all animation
+Receives state changes from the `App` loop via a thread-safe queue and drives
+the display. Owns all animation
 logic:
 
 - `LOADING` — spinning animation
@@ -370,8 +486,11 @@ The top-level wiring. The only place that knows about concrete types.
 ```cpp
 class App {
 public:
-    App(Display& display, Network& network, Storage& storage,
-        Input& input, Clock& clock, TaskRunner& taskRunner);
+    App(Display& display, Network& network, HttpServer& httpServer,
+        Storage& storage, Input& input, Clock& clock,
+        TaskRunner& taskRunner, Log& log,
+        Mailbox<CalendarResult>& calendarMailbox,
+        Mailbox<StateChange>& renderMailbox);
     void setup();
     void loop();
 };
@@ -379,9 +498,12 @@ public:
 
 `App::setup()`:
 
-1. Creates services (ConfigService, AuthService, CalendarService, WebServer).
-2. Creates the state machine (Bindicator).
-3. Creates the Renderer.
+1. Creates ConfigService and AuthService (depend only on platform abstractions).
+2. Creates CalendarService (depends on AuthService).
+3. Creates the state machine (Bindicator — depends on Clock, ConfigService).
+4. Creates WebServer (depends on HttpServer, ConfigService, AuthService,
+   CalendarService, and Bindicator as StateProvider).
+5. Creates the Renderer (depends on Display, Clock).
 4. Starts tasks:
    - **Render task** (Core 1) — Renderer listens for events, drives display.
    - **Calendar task** (Core 0) — periodically calls `CalendarService::checkToday()`
@@ -404,12 +526,17 @@ public:
 // Create ESP32 platform implementations
 Esp32Display display;
 Esp32Network network;
+Esp32HttpServer httpServer;
 Esp32Storage storage;
 Esp32Input input(BUTTON_PIN);
 Esp32Clock clock;
 Esp32TaskRunner taskRunner;
+Esp32Log log;
+Mailbox<CalendarResult> calendarMailbox(4);
+Mailbox<StateChange> renderMailbox(8);
 
-App app(display, network, storage, input, clock, taskRunner);
+App app(display, network, httpServer, storage, input, clock, taskRunner, log,
+        calendarMailbox, renderMailbox);
 
 void setup() { app.setup(); }
 void loop()  { app.loop(); }
@@ -420,12 +547,17 @@ void loop()  { app.loop(); }
 ```cpp
 SimDisplay display;
 SimNetwork network;
+SimHttpServer httpServer;
 SimStorage storage("simulator-state.json");
 SimInput input;       // reads from ncurses keyboard
 SimClock clock;
 SimTaskRunner taskRunner;  // pthreads
+SimLog log;
+Mailbox<CalendarResult> calendarMailbox(4);
+Mailbox<StateChange> renderMailbox(8);
 
-App app(display, network, storage, input, clock, taskRunner);
+App app(display, network, httpServer, storage, input, clock, taskRunner, log,
+        calendarMailbox, renderMailbox);
 
 int main() {
     app.setup();
@@ -484,6 +616,104 @@ successful response or a persistent failure. It never manages retry loops.
 
 ---
 
+## Network Reachability
+
+How users reach the device depends on its state.
+
+| State | WiFi Mode | How user reaches device |
+|---|---|---|
+| `SETUP` (no WiFi creds) | AP only ("Bindicator Setup") | Connect to AP, browse to `192.168.4.1` |
+| `SETUP` (has WiFi, missing OAuth/calendar) | STA + AP | Via `bindicator.local` or home network IP; AP (`192.168.4.1`) as fallback |
+| `LOADING` / `IDLE` / `BIN_DUE` / `COMPLETED` | STA only | Via `bindicator.local` or home network IP |
+| `ERROR_WIFI` | STA (reconnecting) + AP | AP (`192.168.4.1`) as fallback while WiFi is down |
+
+**Rules:**
+
+- AP mode activates whenever the device is in `SETUP` state or when WiFi
+  connection is lost (`ERROR_WIFI`). In `SETUP`, AP remains active even if STA
+  is also connected — this ensures the user can always reach the device during
+  configuration.
+- AP mode deactivates when the device leaves `SETUP` and STA is connected and
+  stable. In normal operation, AP is off.
+- In `ERROR_WIFI`, AP activates as a fallback. It deactivates once STA
+  reconnects.
+- mDNS (`bindicator.local`) is registered only when STA is connected. It is not
+  available in AP-only mode — users must use `192.168.4.1` in that case.
+- The web server binds to all interfaces and serves the same routes regardless
+  of whether the client arrived via AP or STA.
+
+---
+
+## Persistence Schema
+
+All persistent state uses the `Storage` interface (flat key-value). Keys are
+chosen to preserve compatibility with existing deployed devices where possible.
+
+### Configuration Keys
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `wifi_ssid` | string | `""` | |
+| `wifi_password` | string | `""` | |
+| `calendar_id` | string | `"primary"` | Matches current default to avoid breaking existing devices |
+| `reset_hour` | string (int) | `"3"` | Hour in local time (0-23) |
+| `timezone` | string | `"Europe/London"` | POSIX timezone identifier |
+| `bin_types` | string (JSON) | `[{"name":"recycling","pattern":"(recycling)","colour":"#00FF00"},{"name":"rubbish","pattern":"(rubbish)","colour":"#FF0000"}]` | |
+| `oauth_refresh_token` | string | `""` | Migrated from `oauth:refresh_token` |
+| `oauth_access_token` | string | `""` | In-memory in current firmware; now persisted |
+| `oauth_token_expiry` | string (long) | `"0"` | Epoch seconds |
+| `log_level` | string | `"INFO"` | DEBUG, INFO, WARN, ERROR |
+
+### State Keys
+
+| Key | Type | Notes |
+|---|---|---|
+| `device_state` | string | Persisted state name for reboot recovery |
+| `due_bin_types` | string (JSON) | Which bins are due (for reboot recovery in `BIN_DUE` state) |
+| `completed_at` | string (long) | Epoch seconds when bins were marked done |
+
+### Reboot Recovery
+
+On boot, the device reads `device_state` from storage:
+
+- If `BIN_DUE`: restore from `due_bin_types` and transition to `BIN_DUE`.
+- If `COMPLETED`: check `completed_at` against current time and reset hour. If
+  the reset hour has passed, transition to `LOADING` and trigger a calendar
+  check. Otherwise restore `COMPLETED`.
+- Any other value (or empty): start in `LOADING` and follow the normal startup
+  flow.
+
+State is written to storage on every transition via `transitionTo()`.
+
+### Migration from Current Firmware
+
+The current firmware uses two Preferences namespaces:
+
+**Namespace `system`:**
+`wifi_ssid`, `wifi_pass`, `calendar_id`, `state` (int), `completed_time` (int),
+`bin_taken` (int), `bin_type` (int), `force_setup`.
+
+**Namespace `oauth`:**
+`refresh_token`.
+
+On first boot after flashing, `ConfigService` checks whether legacy keys exist
+and migrates them to the new key format. Key mapping:
+
+| Legacy (namespace:key) | New key |
+|---|---|
+| `system:wifi_ssid` | `wifi_ssid` |
+| `system:wifi_pass` | `wifi_password` |
+| `system:calendar_id` | `calendar_id` |
+| `system:state` | `device_state` |
+| `system:completed_time` | `completed_at` |
+| `oauth:refresh_token` | `oauth_refresh_token` |
+
+This one-time migration runs once and does not add ongoing complexity. The
+legacy `bin_type`, `bin_taken`, and `force_setup` keys are not migrated as the
+new bin type system is data-driven.
+
+---
+
 ## Testing Strategy
 
 The platform abstraction layer makes every service testable with fakes.
@@ -494,6 +724,7 @@ Each platform abstraction gets a test fake:
 
 - `FakeDisplay` — records calls, exposes pixel buffer for assertions.
 - `FakeNetwork` — returns preconfigured HTTP responses. Records requests.
+- `FakeHttpServer` — records registered routes, allows simulating requests.
 - `FakeStorage` — in-memory key-value store.
 - `FakeInput` — returns a sequence of programmed events.
 - `FakeClock` — manually advanced. Deterministic.
@@ -527,25 +758,31 @@ bindicator/
 ├── platform/
 │   ├── display.h
 │   ├── network.h
+│   ├── http_server.h
 │   ├── storage.h
 │   ├── input.h
 │   ├── clock.h
 │   ├── task_runner.h
+│   ├── mailbox.h          # API only; impl selected by build
 │   └── log.h
 ├── platform_esp32/
 │   ├── esp32_display.cpp/h
 │   ├── esp32_network.cpp/h
+│   ├── esp32_http_server.cpp/h
 │   ├── esp32_storage.cpp/h
 │   ├── esp32_input.cpp/h
 │   ├── esp32_clock.cpp/h
-│   └── esp32_task_runner.cpp/h
+│   ├── esp32_task_runner.cpp/h
+│   └── esp32_mailbox.h        # FreeRTOS queue impl
 ├── platform_simulator/
 │   ├── sim_display.cpp/h
 │   ├── sim_network.cpp/h
+│   ├── sim_http_server.cpp/h
 │   ├── sim_storage.cpp/h
 │   ├── sim_input.cpp/h
 │   ├── sim_clock.cpp/h
-│   └── sim_task_runner.cpp/h
+│   ├── sim_task_runner.cpp/h
+│   └── sim_mailbox.h          # mutex+condvar impl
 ├── services/
 │   ├── auth_service.cpp/h
 │   ├── calendar_service.cpp/h
@@ -563,6 +800,7 @@ bindicator/
 │   ├── fakes/
 │   │   ├── fake_display.h
 │   │   ├── fake_network.h
+│   │   ├── fake_http_server.h
 │   │   ├── fake_storage.h
 │   │   ├── fake_input.h
 │   │   ├── fake_clock.h
