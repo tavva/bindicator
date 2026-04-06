@@ -8,6 +8,7 @@
 #include "platform_esp32/esp32_clock.h"
 #include "platform_esp32/esp32_task_runner.h"
 #include "platform_esp32/esp32_log.h"
+#include "platform_esp32/legacy_migration.h"
 #include "platform/mailbox.h"
 #include "app/app.h"
 #include "app/calendar_result.h"
@@ -35,6 +36,7 @@ App app(espDisplay, espNetwork, espHttpServer, espStorage, espInput, espClock,
 
 void setup() {
     Serial.begin(115200);
+    migrateLegacyPreferences(espStorage);
     app.setup();
 }
 
