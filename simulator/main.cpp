@@ -1,65 +1,80 @@
 // ABOUTME: Entry point for Bindicator desktop simulator
-// ABOUTME: Provides interactive runtime for testing firmware without hardware
-
-#include <iostream>
-#include <string>
-#include <pthread.h>
-#include <unistd.h>
+// ABOUTME: Creates simulator platform objects and runs the App
 #include <signal.h>
-#include "ncurses_display.h"
-#include "mocks/Arduino.h"
+#include <unistd.h>
+#include <ncurses.h>
 
-// Firmware entry points (defined in bindicator.ino)
-extern void setup();
-extern void loop();
+#include "platform_simulator/sim_display.h"
+#include "platform_simulator/sim_network.h"
+#include "platform_simulator/sim_http_server.h"
+#include "platform_simulator/sim_storage.h"
+#include "platform_simulator/sim_input.h"
+#include "platform_simulator/sim_clock.h"
+#include "platform_simulator/sim_task_runner.h"
+#include "platform_simulator/sim_log.h"
+#include "platform/mailbox.h"
+#include "app/app.h"
+#include "app/calendar_result.h"
+#include "app/state_change.h"
 
-static bool running = true;
+static volatile bool running = true;
 
-static void* loopThread(void* arg) {
-    while (running) {
-        loop();
-        usleep(10000);  // 10ms delay
-    }
-    return nullptr;
-}
-
-// Signal handler for clean exit
-void signalHandler(int signum) {
+static void signalHandler(int) {
     running = false;
 }
 
-int main(int argc, char** argv) {
-    // Set up signal handlers for clean exit
+int main() {
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);
 
-    // Initialize ncurses display
-    NcursesDisplay::init();
-    NcursesDisplay::printConsole("Bindicator Simulator v0.1\n");
-    NcursesDisplay::printConsole("Initializing firmware...\n");
+    // Initialise ncurses
+    initscr();
+    start_color();
+    use_default_colors();
+    cbreak();
+    noecho();
+    curs_set(0);
+    nodelay(stdscr, TRUE);
+    keypad(stdscr, TRUE);
 
-    // Run firmware setup
-    setup();
+    // Create platform objects
+    SimInput simInput;
+    SimLog simLog(&simInput);
+    SimDisplay simDisplay;
+    SimNetwork simNetwork(simLog);
+    SimHttpServer simHttpServer(simLog);
+    SimStorage simStorage;
+    SimClock simClock;
+    SimTaskRunner simTaskRunner;
+    Mailbox<CalendarResult> calendarMailbox(4);
+    Mailbox<StateChange> renderMailbox(8);
 
-    NcursesDisplay::printConsole("\nFirmware initialized. Press Ctrl+C to exit\n");
+    // Initialise ncurses windows (must happen after initscr)
+    simDisplay.initScreen();
+    simInput.initScreen();
 
-    // Start firmware loop in background thread
-    pthread_t loop_thread;
-    pthread_create(&loop_thread, nullptr, loopThread, nullptr);
+    simLog.info("Simulator", "Bindicator Simulator starting...");
 
-    // Main thread handles input and refreshes display
+    // Wire up the App
+    App app(simDisplay, simNetwork, simHttpServer, simStorage,
+            simInput, simClock, simTaskRunner, simLog,
+            calendarMailbox, renderMailbox);
+
+    app.setup();
+
+    simLog.info("Simulator", "Initialised. [b]=short press [l]=long press [q]=quit");
+
+    // Main loop — input and app.loop() on main thread
     while (running) {
-        NcursesDisplay::handleInput();
-        NcursesDisplay::refresh();
-        usleep(10000);  // 10ms for responsive input
+        simInput.handleInput();
+        app.loop();
+        usleep(10000);  // 10ms tick
     }
 
-    // Wait for loop thread to finish
-    running = false;
-    pthread_join(loop_thread, nullptr);
-
     // Cleanup
-    NcursesDisplay::cleanup();
+    simInput.cleanupScreen();
+    simDisplay.cleanupScreen();
+    endwin();
 
     return 0;
 }

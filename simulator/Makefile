@@ -1,94 +1,79 @@
 CXX = g++
-CXXFLAGS = -std=c++14 -Wall -DSIMULATOR -DTESTING
-CXXFLAGS += -Imocks -Imocks/freertos -I..
+CXXFLAGS = -std=c++17 -Wall -DSIMULATOR -I.. -Iplatform_simulator
 LDFLAGS = -pthread -lcurl -lncurses
 
 TARGET = simulator
 
-# Simulator sources
-SIM_SRCS = main.cpp simulated_time.cpp terminal_display.cpp ncurses_display.cpp
+# Simulator platform sources
+PLATFORM_SRCS = platform_simulator/sim_display.cpp \
+                platform_simulator/sim_network.cpp \
+                platform_simulator/sim_http_server.cpp \
+                platform_simulator/sim_storage.cpp \
+                platform_simulator/sim_input.cpp \
+                platform_simulator/sim_clock.cpp \
+                platform_simulator/sim_task_runner.cpp \
+                platform_simulator/sim_log.cpp
 
-# Mock sources
-MOCK_SRCS = mocks/Arduino.cpp mocks/Preferences.cpp \
-            mocks/WiFi.cpp mocks/HTTPClient.cpp \
-            mocks/ESPmDNS.cpp mocks/ESP.cpp mocks/DisplayHandler.cpp \
-            mocks/ArduinoJson.cpp mocks/secrets.cpp \
-            mocks/Adafruit_NeoPixel.cpp \
-            mocks/freertos/queue.cpp mocks/freertos/task.cpp
+# Services sources (from parent directory)
+SERVICES_SRCS = ../services/config_service.cpp \
+                ../services/auth_service.cpp \
+                ../services/calendar_service.cpp \
+                ../services/web_server.cpp
 
-# Firmware sources (relative to parent directory)
-FIRMWARE_SRCS = ../bindicator.cpp ../config_manager.cpp \
-                ../oauth_handler.cpp ../calendar_handler.cpp \
-                ../tasks.cpp ../time_manager.cpp \
-                ../utils.cpp ../button_handler.cpp \
-                ../serial_commands.cpp ../setup_server.cpp \
-                ../setup_server_page_generation.cpp \
-                ../display_handler.cpp ../animations.cpp
+# App sources (from parent directory)
+APP_SRCS = ../app/app.cpp \
+           ../app/bindicator.cpp \
+           ../app/renderer.cpp
 
-SRCS = $(SIM_SRCS) $(MOCK_SRCS) $(FIRMWARE_SRCS)
-OBJS = $(SIM_SRCS:.cpp=.o) $(MOCK_SRCS:.cpp=.o)
-FIRMWARE_OBJS = $(notdir $(FIRMWARE_SRCS:.cpp=.o))
+# Simulator entry point
+SIM_SRCS = main.cpp
 
-# Add the .ino file separately (compiled as bindicator_main.o to avoid conflict)
-FIRMWARE_OBJS += bindicator_main.o
+ALL_SRCS = $(SIM_SRCS) $(PLATFORM_SRCS) $(SERVICES_SRCS) $(APP_SRCS)
+
+# Build objects in place (platform_simulator/ and local), services/app in CWD
+PLATFORM_OBJS = $(PLATFORM_SRCS:.cpp=.o)
+SIM_OBJS = $(SIM_SRCS:.cpp=.o)
+SERVICES_OBJS = $(notdir $(SERVICES_SRCS:.cpp=.o))
+APP_OBJS = $(notdir $(APP_SRCS:.cpp=.o))
+
+ALL_OBJS = $(SIM_OBJS) $(PLATFORM_OBJS) $(SERVICES_OBJS) $(APP_OBJS)
 
 .PHONY: all clean run
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS) $(FIRMWARE_OBJS)
-	$(CXX) $(OBJS) $(FIRMWARE_OBJS) -o $(TARGET) $(LDFLAGS)
+$(TARGET): $(ALL_OBJS)
+	$(CXX) $(ALL_OBJS) -o $(TARGET) $(LDFLAGS)
 
-# Simulator and mock objects
+# Local and platform_simulator objects
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Firmware objects (compile from parent directory)
-# .ino file (Arduino treats as .cpp) - renamed to avoid conflict with bindicator.cpp
-bindicator_main.o: ../bindicator.ino
-	$(CXX) $(CXXFLAGS) -x c++ -c $< -o $@
-
-bindicator.o: ../bindicator.cpp
+# Service objects (compile from parent services/ directory)
+config_service.o: ../services/config_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-config_manager.o: ../config_manager.cpp
+auth_service.o: ../services/auth_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-oauth_handler.o: ../oauth_handler.cpp
+calendar_service.o: ../services/calendar_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-calendar_handler.o: ../calendar_handler.cpp
+web_server.o: ../services/web_server.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-tasks.o: ../tasks.cpp
+# App objects (compile from parent app/ directory)
+app.o: ../app/app.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-time_manager.o: ../time_manager.cpp
+bindicator.o: ../app/bindicator.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-utils.o: ../utils.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-button_handler.o: ../button_handler.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-serial_commands.o: ../serial_commands.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-setup_server.o: ../setup_server.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-setup_server_page_generation.o: ../setup_server_page_generation.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-display_handler.o: ../display_handler.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-animations.o: ../animations.cpp
+renderer.o: ../app/renderer.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(FIRMWARE_OBJS) $(TARGET)
+	rm -f $(ALL_OBJS) $(TARGET)
 
 run: $(TARGET)
 	./$(TARGET)
