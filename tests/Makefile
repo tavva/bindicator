@@ -10,13 +10,15 @@ REWRITE_TEST_SRCS = unit/types_compile_test.cpp \
                     unit/bindicator_new_test.cpp \
                     unit/renderer_test.cpp \
                     unit/web_server_test.cpp \
-                    unit/mailbox_test.cpp
+                    unit/mailbox_test.cpp \
+                    unit/app_test.cpp
 REWRITE_IMPL_SRCS = ../services/config_service.cpp \
                     ../services/auth_service.cpp \
                     ../services/calendar_service.cpp \
                     ../services/web_server.cpp \
                     ../app/bindicator.cpp \
-                    ../app/renderer.cpp
+                    ../app/renderer.cpp \
+                    ../app/app.cpp
 
 REWRITE_OBJS = $(REWRITE_TEST_SRCS:.cpp=.o) $(REWRITE_IMPL_SRCS:.cpp=.o)
 REWRITE_BIN = unit/rewrite_test_runner
