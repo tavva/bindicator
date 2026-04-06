@@ -68,6 +68,18 @@ int main() {
     while (running) {
         simInput.handleInput();
         app.loop();
+
+        // Touch console/input windows so ncurses redraws them
+        // (the matrix refreshes every frame and can cause other windows to blank)
+        if (simInput.consoleWindow()) {
+            touchwin(simInput.consoleWindow());
+            wrefresh(simInput.consoleWindow());
+        }
+        if (simInput.inputWindow()) {
+            touchwin(simInput.inputWindow());
+            wrefresh(simInput.inputWindow());
+        }
+
         usleep(10000);  // 10ms tick
     }
 
