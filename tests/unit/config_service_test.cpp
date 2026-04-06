@@ -56,8 +56,10 @@ TEST_F(ConfigServiceTest, DefaultBinTypes) {
     ASSERT_EQ(types.size(), 2u);
     EXPECT_EQ(types[0].name, "recycling");
     EXPECT_EQ(types[0].pattern, "(recycling)");
+    EXPECT_EQ(types[0].colour, Colour(0, 255, 0));
     EXPECT_EQ(types[1].name, "rubbish");
     EXPECT_EQ(types[1].pattern, "(rubbish)");
+    EXPECT_EQ(types[1].colour, Colour(255, 0, 0));
 }
 
 TEST_F(ConfigServiceTest, SetAndGetBinTypes) {

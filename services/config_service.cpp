@@ -16,7 +16,6 @@ const char* ConfigService::DEFAULT_BIN_TYPES_JSON =
     R"json({"name":"rubbish","pattern":"(rubbish)","r":255,"g":0,"b":0}])json";
 
 ConfigService::ConfigService(Storage& storage, Log& log) : storage_(storage) {
-    // Log is stored for future use; not used in current implementation
     (void)log;
 }
 
