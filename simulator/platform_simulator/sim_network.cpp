@@ -14,12 +14,13 @@ static size_t writeCallback(void* contents, size_t size, size_t nmemb,
 SimNetwork::SimNetwork(Log& log) : log_(log) {}
 
 bool SimNetwork::connect(const std::string& ssid, const std::string& password) {
-    log_.info("SimNetwork", ("WiFi connect (no-op): " + ssid).c_str());
+    log_.info("SimNetwork", ("WiFi connect: " + ssid).c_str());
+    connected_ = true;
     return true;
 }
 
 bool SimNetwork::isConnected() {
-    return true;
+    return connected_;
 }
 
 void SimNetwork::startAP(const std::string& name) {

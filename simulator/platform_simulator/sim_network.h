@@ -22,6 +22,7 @@ public:
 
 private:
     Log& log_;
+    bool connected_ = false;
 
     HttpResponse curlRequest(const std::string& method,
                              const std::string& url,
