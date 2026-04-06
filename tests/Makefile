@@ -8,10 +8,12 @@ REWRITE_TEST_SRCS = unit/types_compile_test.cpp \
                     unit/auth_service_test.cpp \
                     unit/calendar_service_test.cpp \
                     unit/bindicator_new_test.cpp \
-                    unit/renderer_test.cpp
+                    unit/renderer_test.cpp \
+                    unit/web_server_test.cpp
 REWRITE_IMPL_SRCS = ../services/config_service.cpp \
                     ../services/auth_service.cpp \
                     ../services/calendar_service.cpp \
+                    ../services/web_server.cpp \
                     ../app/bindicator.cpp \
                     ../app/renderer.cpp
 

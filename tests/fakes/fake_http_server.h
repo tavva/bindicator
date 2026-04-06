@@ -18,7 +18,7 @@ public:
 
     void on(const std::string& path, const std::string& method,
             RouteHandler handler) override {
-        routes[path] = {method, handler};
+        routes[method + " " + path] = {method, handler};
     }
 
     void handleClient() override {}
@@ -51,9 +51,8 @@ public:
             }
         }
 
-        auto it = routes.find(path);
+        auto it = routes.find(method + " " + path);
         if (it == routes.end()) return {404, "Not found"};
-        if (it->second.method != method) return {405, "Method not allowed"};
         HttpRequest req;
         req.method = method;
         req.path = path;

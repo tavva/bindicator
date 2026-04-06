@@ -1,8 +1,7 @@
 // ABOUTME: ConfigService implementation with JSON serialisation for bin types
 // ABOUTME: All values stored as strings via the Storage interface
 #include "config_service.h"
-#include "json_utils.h"
-#include <sstream>
+#include "bin_type_json.h"
 
 const char* ConfigService::KEY_WIFI_SSID = "wifi_ssid";
 const char* ConfigService::KEY_WIFI_PASSWORD = "wifi_password";
@@ -61,50 +60,13 @@ void ConfigService::setTimezone(const std::string& tz) {
     storage_.putString(KEY_TIMEZONE, tz);
 }
 
-// Minimal JSON parsing for bin types — avoids pulling in a JSON library.
-// Format: [{"name":"...","pattern":"...","r":N,"g":N,"b":N}, ...]
-static std::vector<BinType> parseBinTypesJson(const std::string& json) {
-    std::vector<BinType> result;
-    size_t pos = 0;
-    while ((pos = json.find("{", pos)) != std::string::npos) {
-        BinType bt;
-        bt.name = json::extractString(json, "name", pos);
-        bt.pattern = json::extractString(json, "pattern", pos);
-        bt.colour = Colour(json::extractInt(json, "r", pos),
-                           json::extractInt(json, "g", pos),
-                           json::extractInt(json, "b", pos));
-
-        size_t objEnd = json.find("}", pos);
-        if (objEnd == std::string::npos) break;
-        pos = objEnd + 1;
-
-        if (!bt.name.empty()) result.push_back(bt);
-    }
-    return result;
-}
-
-static std::string serialiseBinTypesJson(const std::vector<BinType>& types) {
-    std::ostringstream ss;
-    ss << "[";
-    for (size_t i = 0; i < types.size(); i++) {
-        if (i > 0) ss << ",";
-        ss << "{\"name\":\"" << types[i].name
-           << "\",\"pattern\":\"" << types[i].pattern
-           << "\",\"r\":" << (int)types[i].colour.r
-           << ",\"g\":" << (int)types[i].colour.g
-           << ",\"b\":" << (int)types[i].colour.b << "}";
-    }
-    ss << "]";
-    return ss.str();
-}
-
 std::vector<BinType> ConfigService::getBinTypes() const {
     std::string json = storage_.getString(KEY_BIN_TYPES, DEFAULT_BIN_TYPES_JSON);
-    return parseBinTypesJson(json);
+    return bin_type_json::parse(json);
 }
 
 void ConfigService::setBinTypes(const std::vector<BinType>& types) {
-    storage_.putString(KEY_BIN_TYPES, serialiseBinTypesJson(types));
+    storage_.putString(KEY_BIN_TYPES, bin_type_json::serialise(types));
 }
 
 bool ConfigService::isConfigured() const {
