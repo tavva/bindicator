@@ -153,6 +153,9 @@ void App::loop() {
 
     // 6. httpServer.handleClient()
     httpServer_.handleClient();
+
+    // 7. Drive renderer — render current frame
+    renderer_->render();
 }
 
 void App::startCalendarTask() {
@@ -171,4 +174,5 @@ void App::pushStateChange(BindicatorState oldState) {
     change.newState = bindicator_->getState();
     change.binTypes = bindicator_->getDueBins();
     renderMailbox_.send(change);
+    renderer_->update(change);
 }
