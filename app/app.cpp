@@ -69,8 +69,10 @@ void App::setup() {
     // 7. Create Renderer
     renderer_ = std::make_unique<Renderer>(display_, clock_);
 
-    // 8. Start background tasks
-    startCalendarTask();
+    // 8. Start calendar task only if fully configured
+    if (config_->isConfigured()) {
+        startCalendarTask();
+    }
 
     // Push initial state to render mailbox if state changed during setup
     if (bindicator_->getState() != lastState_) {
@@ -94,9 +96,10 @@ void App::loop() {
         }
     }
 
-    // 2. Read calendar mailbox for results
+    // 2. Read calendar mailbox for results (ignore while in SETUP)
     CalendarResult result;
-    if (calendarMailbox_.receive(result, 0)) {
+    if (bindicator_->getState() != BindicatorState::SETUP &&
+        calendarMailbox_.receive(result, 0)) {
         BindicatorState old = bindicator_->getState();
         if (result.success) {
             if (result.dueBins.empty()) {
