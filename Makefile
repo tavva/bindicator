@@ -10,7 +10,8 @@ compile:
 	@${hr}
 	@echo Building...
 	@${hr}
-	@${CLI} -v compile --fqbn $(BOARD) $(SKETCH)
+	@${CLI} -v compile --fqbn $(BOARD) \
+		--build-property "build.extra_flags=-DESP32_PLATFORM" $(SKETCH)
 
 nocache:
 	@${hr}
