@@ -1,6 +1,7 @@
 // ABOUTME: ConfigService implementation with JSON serialisation for bin types
 // ABOUTME: All values stored as strings via the Storage interface
 #include "config_service.h"
+#include "json_utils.h"
 #include <sstream>
 
 const char* ConfigService::KEY_WIFI_SSID = "wifi_ssid";
@@ -67,27 +68,11 @@ static std::vector<BinType> parseBinTypesJson(const std::string& json) {
     size_t pos = 0;
     while ((pos = json.find("{", pos)) != std::string::npos) {
         BinType bt;
-        // Extract string fields
-        auto extractString = [&](const std::string& key) -> std::string {
-            std::string needle = "\"" + key + "\":\"";
-            size_t start = json.find(needle, pos);
-            if (start == std::string::npos) return "";
-            start += needle.length();
-            size_t end = json.find("\"", start);
-            if (end == std::string::npos) return "";
-            return json.substr(start, end - start);
-        };
-        auto extractInt = [&](const std::string& key) -> int {
-            std::string needle = "\"" + key + "\":";
-            size_t start = json.find(needle, pos);
-            if (start == std::string::npos) return 0;
-            start += needle.length();
-            return std::stoi(json.substr(start));
-        };
-
-        bt.name = extractString("name");
-        bt.pattern = extractString("pattern");
-        bt.colour = Colour(extractInt("r"), extractInt("g"), extractInt("b"));
+        bt.name = json::extractString(json, "name", pos);
+        bt.pattern = json::extractString(json, "pattern", pos);
+        bt.colour = Colour(json::extractInt(json, "r", pos),
+                           json::extractInt(json, "g", pos),
+                           json::extractInt(json, "b", pos));
 
         size_t objEnd = json.find("}", pos);
         if (objEnd == std::string::npos) break;

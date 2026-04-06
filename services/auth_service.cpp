@@ -1,6 +1,7 @@
 // ABOUTME: OAuth2 implementation — exchanges codes, refreshes tokens, caches results
 // ABOUTME: All HTTP goes through the Network abstraction
 #include "auth_service.h"
+#include "json_utils.h"
 #include <sstream>
 #include <iomanip>
 #include <cctype>
@@ -57,25 +58,8 @@ bool AuthService::refreshAccessToken() {
 
     if (resp.statusCode != 200) return false;
 
-    // Minimal JSON extraction
-    auto extractString = [&](const std::string& key) -> std::string {
-        std::string needle = "\"" + key + "\":\"";
-        size_t start = resp.body.find(needle);
-        if (start == std::string::npos) return "";
-        start += needle.length();
-        size_t end = resp.body.find("\"", start);
-        return resp.body.substr(start, end - start);
-    };
-    auto extractInt = [&](const std::string& key) -> int {
-        std::string needle = "\"" + key + "\":";
-        size_t start = resp.body.find(needle);
-        if (start == std::string::npos) return 0;
-        start += needle.length();
-        return std::stoi(resp.body.substr(start));
-    };
-
-    std::string accessToken = extractString("access_token");
-    int expiresIn = extractInt("expires_in");
+    std::string accessToken = json::extractString(resp.body, "access_token");
+    int expiresIn = json::extractInt(resp.body, "expires_in");
     time_t expiry = clock_.now() + expiresIn;
 
     storage_.putString(KEY_ACCESS_TOKEN, accessToken);
@@ -96,25 +80,9 @@ bool AuthService::handleCallback(const std::string& code) {
 
     if (resp.statusCode != 200) return false;
 
-    auto extractString = [&](const std::string& key) -> std::string {
-        std::string needle = "\"" + key + "\":\"";
-        size_t start = resp.body.find(needle);
-        if (start == std::string::npos) return "";
-        start += needle.length();
-        size_t end = resp.body.find("\"", start);
-        return resp.body.substr(start, end - start);
-    };
-    auto extractInt = [&](const std::string& key) -> int {
-        std::string needle = "\"" + key + "\":";
-        size_t start = resp.body.find(needle);
-        if (start == std::string::npos) return 0;
-        start += needle.length();
-        return std::stoi(resp.body.substr(start));
-    };
-
-    std::string refreshToken = extractString("refresh_token");
-    std::string accessToken = extractString("access_token");
-    int expiresIn = extractInt("expires_in");
+    std::string refreshToken = json::extractString(resp.body, "refresh_token");
+    std::string accessToken = json::extractString(resp.body, "access_token");
+    int expiresIn = json::extractInt(resp.body, "expires_in");
     time_t expiry = clock_.now() + expiresIn;
 
     if (!refreshToken.empty()) {
