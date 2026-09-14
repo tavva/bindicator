@@ -1,4 +1,5 @@
 /secrets.cpp
+/secrets.h
 .vscode
 credentials.json
 .mise.toml
