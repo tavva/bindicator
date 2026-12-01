@@ -172,6 +172,29 @@ TEST_F(WebServerTest, ActionEndpointsFireCallbacks) {
     EXPECT_EQ(undoCallbacks, 1);
 }
 
+TEST_F(WebServerTest, PostCheckReturnsUpcomingBinDatesForNextSixWeeks) {
+    clock.setLocalDate(2026, 12, 1, 9, 0);
+    storage.putString(AuthService::KEY_REFRESH_TOKEN, "rt");
+    network.enqueuePost(200, R"({"access_token": "at", "expires_in": 3600})");
+    network.enqueueGet(200, R"json({
+      "items": [
+        { "status": "confirmed", "summary": "Out (recycling)", "start": { "date": "2026-12-04" } }
+      ]
+    })json");
+
+    auto resp = httpServer.simulateRequest("/api/check", "POST");
+    EXPECT_EQ(resp.statusCode, 200);
+    EXPECT_EQ(resp.contentType, "application/json");
+    EXPECT_NE(resp.body.find("\"checked\":true"), std::string::npos);
+    EXPECT_NE(resp.body.find("\"window_days\":42"), std::string::npos);
+    EXPECT_NE(resp.body.find("\"today\":\"2026-12-01\""), std::string::npos);
+    EXPECT_NE(resp.body.find("\"name\":\"recycling\""), std::string::npos);
+    EXPECT_NE(resp.body.find("\"found\":true"), std::string::npos);
+    EXPECT_NE(resp.body.find("\"date\":\"2026-12-04\""), std::string::npos);
+    EXPECT_NE(resp.body.find("\"name\":\"rubbish\""), std::string::npos);
+    EXPECT_NE(resp.body.find("\"found\":false"), std::string::npos);
+}
+
 TEST_F(WebServerTest, OAuthCallbackExchangesCodeAndTriggersCallback) {
     network.enqueuePost(200,
         R"({"access_token": "at", "refresh_token": "rt", "expires_in": 3600})");

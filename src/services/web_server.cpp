@@ -55,6 +55,11 @@ static const char* kIndexHtml = R"HTML(<!DOCTYPE html>
   .msg.ok { color:#86efac; }
   .msg.err { color:#fca5a5; }
   .mt { margin-top:10px; }
+  .upcoming { margin-top:12px; padding-top:12px; border-top:1px solid var(--border); }
+  .upcoming-title { font-size:.82rem; color:var(--muted); margin-bottom:8px; }
+  .upcoming-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:6px 0; font-size:.9rem; }
+  .upcoming-date { font-weight:600; }
+  .upcoming-none { color:var(--muted); font-size:.85rem; }
 </style>
 </head>
 <body>
@@ -76,8 +81,12 @@ static const char* kIndexHtml = R"HTML(<!DOCTYPE html>
       <div class="row">
         <button id="btn-done" class="success" style="display:none" onclick="postAction('/api/done')">Mark Done</button>
         <button id="btn-undo" style="display:none" onclick="postAction('/api/undo')">Undo</button>
-        <button onclick="postAction('/api/check')">Check Now</button>
+        <button id="btn-check" onclick="checkNow()">Check Now</button>
       </div>
+    </div>
+    <div id="upcoming-box" class="upcoming" style="display:none">
+      <div class="upcoming-title">Next upcoming (next 6 weeks):</div>
+      <div id="upcoming-list"></div>
     </div>
     <div id="status-msg" class="msg"></div>
   </div>
@@ -300,6 +309,68 @@ async function postAction(path) {
   setTimeout(refreshStatus, 250);
 }
 
+function parseYmd(ymd) {
+  const parts = String(ymd || '').split('-').map(Number);
+  if (parts.length !== 3) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function formatUpcomingDay(dateStr, todayStr) {
+  const dt = parseYmd(dateStr);
+  const today = parseYmd(todayStr);
+  if (!dt) return dateStr;
+  const label = dt.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (today) {
+    const diffDays = Math.round((dt - today) / 86400000);
+    if (diffDays === 0) return 'Today (' + label + ')';
+    if (diffDays === 1) return 'Tomorrow (' + label + ')';
+  }
+  return label;
+}
+
+function renderUpcoming(data) {
+  const box = document.getElementById('upcoming-box');
+  const list = document.getElementById('upcoming-list');
+  if (!data || !Array.isArray(data.upcoming) || !data.upcoming.length) {
+    box.style.display = 'none';
+    return;
+  }
+  list.innerHTML = data.upcoming.map(item => {
+    const right = item.found
+      ? '<span class="upcoming-date">' + esc(formatUpcomingDay(item.date, data.today)) + '</span>'
+      : '<span class="upcoming-none">Not found in next 6 weeks</span>';
+    return '<div class="upcoming-row">' +
+      '<span class="pill"><span class="dot" style="background:' + rgbToHex(item.r, item.g, item.b) + '"></span>' + esc(item.name) + '</span>' +
+      right + '</div>';
+  }).join('');
+  box.style.display = '';
+}
+
+async function checkNow() {
+  const btn = document.getElementById('btn-check');
+  btn.disabled = true;
+  btn.textContent = 'Checking...';
+  setMsg('status-msg', 'Checking Google Calendar (next 6 weeks)...', '');
+  try {
+    const r = await fetch('/api/check', { method: 'POST' });
+    const data = await r.json();
+    if (r.ok && data.checked) {
+      renderUpcoming(data);
+      const foundCount = (data.upcoming || []).filter(b => b.found).length;
+      setMsg('status-msg', 'Checked next 6 weeks (' + foundCount + '/' + (data.upcoming || []).length + ' bin types found).', 'ok');
+    } else {
+      document.getElementById('upcoming-box').style.display = 'none';
+      setMsg('status-msg', data.error || 'Could not check calendar.', 'err');
+    }
+    setTimeout(refreshStatus, 250);
+  } catch (e) {
+    setMsg('status-msg', 'Request failed.', 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Check Now';
+  }
+}
+
 async function refreshStatus() {
   const r = await fetch('/status');
   if (!r.ok) return;
@@ -508,7 +579,51 @@ void WebServer::registerRoutes() {
 
     httpServer_.on("/api/check", "POST", [this](const HttpRequest&) -> HttpResponse {
         if (callbacks_.onCheckRequested) callbacks_.onCheckRequested();
-        return {200, R"({"ok":true})", "application/json"};
+
+        JsonDocument doc;
+        doc["window_days"] = CalendarService::DEFAULT_UPCOMING_DAYS;
+
+        if (!auth_.isAuthorised()) {
+            doc["ok"] = true;
+            doc["checked"] = false;
+            doc["error"] = "Not signed in to Google Calendar";
+            doc["upcoming"].to<JsonArray>();
+            std::string out;
+            serializeJson(doc, out);
+            return {200, out, "application/json"};
+        }
+
+        UpcomingResult upcoming = calendar_.checkUpcoming(CalendarService::DEFAULT_UPCOMING_DAYS);
+        if (!upcoming.success) {
+            doc["ok"] = false;
+            doc["checked"] = false;
+            doc["error"] = "Could not fetch upcoming events from Google Calendar";
+            doc["upcoming"].to<JsonArray>();
+            std::string out;
+            serializeJson(doc, out);
+            return {502, out, "application/json"};
+        }
+
+        doc["ok"] = true;
+        doc["checked"] = true;
+        doc["today"] = upcoming.today;
+        JsonArray arr = doc["upcoming"].to<JsonArray>();
+        for (const auto& item : upcoming.bins) {
+            JsonObject obj = arr.add<JsonObject>();
+            obj["name"] = item.binType.name;
+            obj["pattern"] = item.binType.pattern;
+            obj["r"] = item.binType.colour.r;
+            obj["g"] = item.binType.colour.g;
+            obj["b"] = item.binType.colour.b;
+            obj["found"] = item.found;
+            if (item.found) {
+                obj["date"] = item.date;
+                obj["summary"] = item.summary;
+            }
+        }
+        std::string out;
+        serializeJson(doc, out);
+        return {200, out, "application/json"};
     });
 
     httpServer_.on("/api/done", "POST", [this](const HttpRequest&) -> HttpResponse {

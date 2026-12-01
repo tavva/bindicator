@@ -1,6 +1,6 @@
 CXX = g++
 ARDUINO_JSON_INC ?= $(HOME)/Documents/Arduino/libraries/ArduinoJson/src
-CXXFLAGS = -std=c++17 -Wall -DSIMULATOR -I.. -Iplatform_simulator -I$(ARDUINO_JSON_INC)
+CXXFLAGS = -std=c++17 -Wall -MMD -MP -DSIMULATOR -I.. -Iplatform_simulator -I$(ARDUINO_JSON_INC)
 LDFLAGS = -pthread -lcurl -lncurses
 
 TARGET = simulator
@@ -70,7 +70,9 @@ renderer.o: ../src/app/renderer.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(ALL_OBJS) $(TARGET)
+	rm -f $(ALL_OBJS) $(ALL_OBJS:.o=.d) $(TARGET)
+
+-include $(ALL_OBJS:.o=.d)
 
 run: $(TARGET)
 	./$(TARGET)

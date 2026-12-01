@@ -176,3 +176,52 @@ TEST_F(CalendarServiceTest, ListCalendarsHandlesNestedObjects) {
     EXPECT_EQ(result[1].first, "cal2@group.calendar.google.com");
     EXPECT_EQ(result[1].second, "Bins");
 }
+
+TEST_F(CalendarServiceTest, CheckUpcomingQueriesSixWeekWindowAndFindsEarliestPerBin) {
+    authorise();
+    clock.setLocalDate(2026, 12, 1, 10, 0);  // +42 days = 2027-01-12 (crosses year boundary!)
+    config.setBinTypes({
+        {"recycling", "(recycling)", Colour(0, 255, 0)},
+        {"rubbish", "(rubbish)", Colour(255, 0, 0)},
+        {"garden", "(garden)", Colour(0, 128, 0)},
+    });
+
+    network.enqueueGet(200, R"json({
+      "items": [
+        { "status": "cancelled", "summary": "Cancelled (recycling)", "start": { "date": "2026-12-02" } },
+        { "status": "confirmed", "summary": "Later (recycling)", "start": { "date": "2026-12-17" } },
+        { "status": "confirmed", "summary": "Bins (recycling)", "start": { "date": "2026-12-03" } },
+        { "status": "confirmed", "summary": "Bins (rubbish)", "start": { "dateTime": "2026-12-10T07:00:00Z" } }
+      ]
+    })json");
+
+    auto res = calendar.checkUpcoming(42);
+    ASSERT_TRUE(res.success);
+    EXPECT_EQ(res.today, "2026-12-01");
+    ASSERT_EQ(res.bins.size(), 3u);
+
+    // recycling -> earliest non-cancelled match (2026-12-03, not 12-17 or cancelled 12-02)
+    EXPECT_EQ(res.bins[0].binType.name, "recycling");
+    EXPECT_TRUE(res.bins[0].found);
+    EXPECT_EQ(res.bins[0].date, "2026-12-03");
+    EXPECT_EQ(res.bins[0].summary, "Bins (recycling)");
+
+    // rubbish -> timed event dateTime parsed to YYYY-MM-DD
+    EXPECT_EQ(res.bins[1].binType.name, "rubbish");
+    EXPECT_TRUE(res.bins[1].found);
+    EXPECT_EQ(res.bins[1].date, "2026-12-10");
+
+    // garden -> not found in next 6 weeks
+    EXPECT_EQ(res.bins[2].binType.name, "garden");
+    EXPECT_FALSE(res.bins[2].found);
+    EXPECT_TRUE(res.bins[2].date.empty());
+
+    // Verify 6-week window (2026-12-01 -> 2027-01-12), orderBy, and fields filter
+    ASSERT_GE(network.requests.size(), 2u);
+    const std::string& url = network.requests[1].url;
+    EXPECT_NE(url.find("2026-12-01T00%3A00%3A00Z"), std::string::npos);
+    EXPECT_NE(url.find("2027-01-12T23%3A59%3A59Z"), std::string::npos);
+    EXPECT_NE(url.find("orderBy=startTime"), std::string::npos);
+    EXPECT_NE(url.find("fields="), std::string::npos);
+}
+
