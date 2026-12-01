@@ -10,7 +10,7 @@ The firmware uses a layered architecture with platform abstractions, enabling th
 
 ## Tickets
 
-Bindicator's tickets live in Macro, not Linear. Use the `macro` MCP server to find, file and update them.
+Bindicator's tickets live in Macro, not Linear. Use the `macro` MCP server to find, file and update them. They are tasks in the [Bindicator initiative](https://macro.com/app/initiative/01a23291-660f-7240-a5dd-f6fe7414b1f5); file new tasks there.
 
 ## Hardware Platform
 
