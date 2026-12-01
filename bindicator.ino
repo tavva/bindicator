@@ -1,18 +1,21 @@
 // ABOUTME: ESP32 entry point — creates platform objects and delegates to App
-// ABOUTME: Thin wiring layer; all logic lives in app/ and services/
-#include "platform_esp32/esp32_display.h"
-#include "platform_esp32/esp32_network.h"
-#include "platform_esp32/esp32_http_server.h"
-#include "platform_esp32/esp32_storage.h"
-#include "platform_esp32/esp32_input.h"
-#include "platform_esp32/esp32_clock.h"
-#include "platform_esp32/esp32_task_runner.h"
-#include "platform_esp32/esp32_log.h"
-#include "platform_esp32/legacy_migration.h"
-#include "platform/mailbox.h"
-#include "app/app.h"
-#include "app/calendar_result.h"
-#include "app/state_change.h"
+// ABOUTME: Thin wiring layer; all logic lives in src/app/ and src/services/
+#include "src/platform_esp32/esp32_display.h"
+#include "src/platform_esp32/esp32_network.h"
+#include "src/platform_esp32/esp32_http_server.h"
+#include "src/platform_esp32/esp32_storage.h"
+#include "src/platform_esp32/esp32_input.h"
+#include "src/platform_esp32/esp32_clock.h"
+#include "src/platform_esp32/esp32_task_runner.h"
+#include "src/platform_esp32/esp32_log.h"
+#include "src/platform_esp32/legacy_migration.h"
+#include "src/platform/mailbox.h"
+#include "src/app/app.h"
+#include "src/app/calendar_result.h"
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
 
 // Hardware configuration
 #define LED_PIN 48
@@ -20,23 +23,35 @@
 #define BUTTON_PIN 0
 #define BRIGHTNESS 50
 
-Esp32Display espDisplay(LED_PIN, LED_COUNT, BRIGHTNESS);
-Esp32Network espNetwork;
-Esp32HttpServer espHttpServer;
-Esp32Storage espStorage;
-Esp32Input espInput(BUTTON_PIN);
-Esp32Clock espClock;
-Esp32TaskRunner espTaskRunner;
-Esp32Log espLog;
-Mailbox<CalendarResult> calendarMailbox(4);
-Mailbox<StateChange> renderMailbox(8);
+static bindicator::OAuthCredentials loadCredentials() {
+    bindicator::OAuthCredentials creds;
+#if __has_include("secrets.h")
+    creds.clientId = OAUTH_CLIENT_ID;
+    creds.clientSecret = OAUTH_CLIENT_SECRET;
+    creds.redirectUri = OAUTH_REDIRECT_URI;
+#endif
+    return creds;
+}
 
-App app(espDisplay, espNetwork, espHttpServer, espStorage, espInput, espClock,
-        espTaskRunner, espLog, calendarMailbox, renderMailbox);
+bindicator::Esp32Display espDisplay(LED_PIN, LED_COUNT, BRIGHTNESS);
+bindicator::Esp32Network espNetwork;
+bindicator::Esp32HttpServer espHttpServer;
+bindicator::Esp32Storage espStorage;
+bindicator::Esp32Input espInput(BUTTON_PIN);
+bindicator::Esp32Clock espClock;
+bindicator::Esp32TaskRunner espTaskRunner;
+bindicator::Esp32Log espLog;
+bindicator::Mailbox<bindicator::CalendarResult> calendarMailbox(4);
+
+bindicator::App app(espDisplay, espNetwork, espHttpServer, espStorage, espInput,
+                    espClock, espTaskRunner, espLog, calendarMailbox,
+                    loadCredentials());
 
 void setup() {
     Serial.begin(115200);
-    migrateLegacyPreferences(espStorage);
+    espDisplay.begin();
+    espStorage.begin();
+    bindicator::migrateLegacyPreferences(espStorage);
     app.setup();
 }
 

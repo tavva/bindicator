@@ -2,7 +2,7 @@ CLI?=/opt/homebrew/bin/arduino-cli
 PORT?=/dev/cu.usbmodem2101
 BOARD?=esp32:esp32:esp32s3:CDCOnBoot=cdc
 SKETCH=$(shell ls *.ino | head -n 1)
-hr=bash -c 'COLS=`tput cols`;x=1;dots=""; while [ $$x -le $$COLS ]; do dots="$$dots""-"; x=$$(( $$x + 1 )); done; dots=$${dots:0:$$COLS}; echo $$dots;'
+hr=bash -c 'COLS=`tput cols 2>/dev/null || echo 80`;x=1;dots=""; while [ $$x -le $$COLS ]; do dots="$$dots""-"; x=$$(( $$x + 1 )); done; dots=$${dots:0:$$COLS}; echo $$dots;'
 
 all: upload
 
@@ -10,8 +10,7 @@ compile:
 	@${hr}
 	@echo Building...
 	@${hr}
-	@${CLI} -v compile --fqbn $(BOARD) \
-		--build-property "build.extra_flags=-DESP32_PLATFORM" $(SKETCH)
+	@${CLI} -v compile --fqbn $(BOARD) $(SKETCH)
 
 nocache:
 	@${hr}
@@ -67,4 +66,8 @@ sim-run:
 sim-clean:
 	cd simulator && $(MAKE) clean
 
-.PHONY: simulator sim-run sim-clean
+# Tests
+test:
+	cd tests && ./run_tests.sh
+
+.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test

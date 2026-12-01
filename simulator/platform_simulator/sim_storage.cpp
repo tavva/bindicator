@@ -1,8 +1,10 @@
-// ABOUTME: JSON file storage for simulator persistence across runs
-// ABOUTME: Simple key=value format ported from the old Preferences mock
+// ABOUTME: Key-value file storage for simulator persistence across runs
+// ABOUTME: Thread-safe map backed by a key=value file
 #include "sim_storage.h"
 #include <fstream>
 #include <cstdlib>
+
+namespace bindicator {
 
 SimStorage::SimStorage(const std::string& filename) : filename_(filename) {
     const char* ephemeral = getenv("SIMULATOR_EPHEMERAL");
@@ -64,3 +66,5 @@ void SimStorage::save() {
         file << kv.first << "=" << kv.second << "\n";
     }
 }
+
+}  // namespace bindicator

@@ -2,8 +2,10 @@
 // ABOUTME: Returns events from a pre-loaded queue, NONE when empty
 #pragma once
 
-#include "platform/input.h"
+#include "src/platform/input.h"
 #include <queue>
+
+namespace bindicator {
 
 class FakeInput : public Input {
 public:
@@ -18,3 +20,5 @@ public:
 
     void push(InputEvent e) { events.push(e); }
 };
+
+}  // namespace bindicator

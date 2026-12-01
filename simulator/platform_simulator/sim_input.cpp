@@ -1,7 +1,9 @@
 // ABOUTME: ncurses keyboard input for the simulator
-// ABOUTME: Maps key presses to InputEvent values and manages console/input windows
+// ABOUTME: Maps key presses to InputEvent values and signals clean quit without exit()
 #include "sim_input.h"
 #include <cstring>
+
+namespace bindicator {
 
 SimInput::SimInput() {}
 
@@ -45,11 +47,12 @@ void SimInput::handleInput() {
     int ch = getch();
     if (ch == ERR) return;
 
-    if (ch == 'q' || ch == 'Q') {
-        exit(0);
-    }
-
     std::lock_guard<std::mutex> lock(inputMutex_);
+
+    if ((ch == 'q' || ch == 'Q') && inputBuffer_.empty()) {
+        quitRequested_ = true;
+        return;
+    }
 
     if (ch == 'b' && inputBuffer_.empty()) {
         pendingEvent_ = InputEvent::SHORT_PRESS;
@@ -71,7 +74,6 @@ void SimInput::handleInput() {
         inputBuffer_ += static_cast<char>(ch);
     }
 
-    // Update input display
     std::lock_guard<std::mutex> displayLock(displayMutex_);
     if (inputWin_) {
         wmove(inputWin_, 1, 1);
@@ -88,29 +90,32 @@ void SimInput::printConsole(const char* text) {
     std::lock_guard<std::mutex> lock(displayMutex_);
     if (!consoleWin_) return;
 
-    static int lineCount = 0;
     int rows, cols;
     getmaxyx(consoleWin_, rows, cols);
 
     int maxLines = rows - 2;
-    int currentLine = (lineCount % maxLines) + 1;
+    if (maxLines <= 0) return;
+    int currentLine = (consoleLine_ % maxLines) + 1;
 
     wmove(consoleWin_, currentLine, 1);
     wclrtoeol(consoleWin_);
 
     int maxWidth = cols - 3;
-    char buffer[1024];
-    strncpy(buffer, text, sizeof(buffer) - 1);
-    buffer[sizeof(buffer) - 1] = '\0';
-    if ((int)strlen(buffer) > maxWidth) {
-        buffer[maxWidth] = '\0';
+    if (maxWidth > 0) {
+        char buffer[1024];
+        strncpy(buffer, text, sizeof(buffer) - 1);
+        buffer[sizeof(buffer) - 1] = '\0';
+        if (static_cast<int>(strlen(buffer)) > maxWidth) {
+            buffer[maxWidth] = '\0';
+        }
+        mvwprintw(consoleWin_, currentLine, 1, "%s", buffer);
     }
-
-    mvwprintw(consoleWin_, currentLine, 1, "%s", buffer);
 
     box(consoleWin_, 0, 0);
     mvwprintw(consoleWin_, 0, 2, " Console Output ");
     wrefresh(consoleWin_);
 
-    lineCount++;
+    consoleLine_++;
 }
+
+}  // namespace bindicator

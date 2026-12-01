@@ -4,6 +4,8 @@
 #include <pthread.h>
 #include <unistd.h>
 
+namespace bindicator {
+
 static void* taskTrampoline(void* param) {
     auto* fn = static_cast<std::function<void()>*>(param);
     (*fn)();
@@ -14,12 +16,17 @@ static void* taskTrampoline(void* param) {
 void SimTaskRunner::createTask(std::function<void()> fn,
                                 const char* /*name*/,
                                 int /*core*/, int /*priority*/) {
-    auto* heapFn = new std::function<void()>(fn);
+    auto* heapFn = new std::function<void()>(std::move(fn));
     pthread_t thread;
-    pthread_create(&thread, nullptr, taskTrampoline, heapFn);
-    pthread_detach(thread);
+    if (pthread_create(&thread, nullptr, taskTrampoline, heapFn) == 0) {
+        pthread_detach(thread);
+    } else {
+        delete heapFn;
+    }
 }
 
 void SimTaskRunner::delay(uint32_t ms) {
     usleep(ms * 1000);
 }
+
+}  // namespace bindicator

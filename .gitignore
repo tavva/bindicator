@@ -6,6 +6,8 @@ credentials.json
 
 *.o
 tests/unit/utils_test
+tests/unit/test_runner
+tests/unit/rewrite_test_runner
 .worktrees/
 
 # Simulator
@@ -13,5 +15,6 @@ simulator/simulator
 simulator/*.o
 simulator/mocks/*.o
 simulator/mocks/freertos/*.o
+simulator/simulator-state.json
 simulator-state.json
 .env

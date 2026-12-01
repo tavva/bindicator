@@ -2,9 +2,11 @@
 // ABOUTME: Call simulateRequest() in tests to trigger route handlers
 #pragma once
 
-#include "platform/http_server.h"
+#include "src/platform/http_server.h"
 #include <map>
 #include <string>
+
+namespace bindicator {
 
 class FakeHttpServer : public HttpServer {
 public:
@@ -30,8 +32,8 @@ public:
 
     HttpResponse simulateRequest(const std::string& fullPath,
                                  const std::string& method = "GET",
-                                 const std::string& body = "") {
-        // Split path and query string
+                                 const std::string& body = "",
+                                 const Headers& headers = {}) {
         std::string path = fullPath;
         std::map<std::string, std::string> params;
         auto qPos = fullPath.find('?');
@@ -57,7 +59,10 @@ public:
         req.method = method;
         req.path = path;
         req.body = body;
+        req.headers = headers;
         req.params = params;
         return it->second.handler(req);
     }
 };
+
+}  // namespace bindicator

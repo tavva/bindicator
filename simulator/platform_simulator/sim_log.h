@@ -2,16 +2,16 @@
 // ABOUTME: Formatted as [LEVEL] tag: message
 #pragma once
 
-#include "platform/log.h"
+#include "src/platform/log.h"
 #include "sim_input.h"
+
+namespace bindicator {
 
 class SimLog : public Log {
 public:
-    // If a SimInput is provided, log to its console panel; otherwise use stderr
     explicit SimLog(SimInput* input = nullptr);
 
     void log(LogLevel level, const char* tag, const char* message) override;
-
     void setConsole(SimInput* input);
 
 private:
@@ -19,3 +19,5 @@ private:
 
     const char* levelStr(LogLevel level) const;
 };
+
+}  // namespace bindicator

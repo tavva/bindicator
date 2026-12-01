@@ -1,10 +1,12 @@
-// ABOUTME: Simulator key-value storage backed by a JSON file
-// ABOUTME: Ported from mocks/Preferences.cpp; reads/writes simulator-state.json
+// ABOUTME: Simulator key-value storage backed by a flat file
+// ABOUTME: Reads/writes simulator-state.json (or in-memory if SIMULATOR_EPHEMERAL=1)
 #pragma once
 
-#include "platform/storage.h"
+#include "src/platform/storage.h"
 #include <map>
 #include <mutex>
+
+namespace bindicator {
 
 class SimStorage : public Storage {
 public:
@@ -24,3 +26,5 @@ private:
     void load();
     void save();
 };
+
+}  // namespace bindicator

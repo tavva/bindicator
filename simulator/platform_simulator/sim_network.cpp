@@ -4,6 +4,8 @@
 #include <curl/curl.h>
 #include <cstring>
 
+namespace bindicator {
+
 static size_t writeCallback(void* contents, size_t size, size_t nmemb,
                             std::string* out) {
     size_t total = size * nmemb;
@@ -11,9 +13,11 @@ static size_t writeCallback(void* contents, size_t size, size_t nmemb,
     return total;
 }
 
-SimNetwork::SimNetwork(Log& log) : log_(log) {}
+SimNetwork::SimNetwork(Log& log, std::string localHost)
+    : log_(log), localHost_(std::move(localHost)) {}
 
 bool SimNetwork::connect(const std::string& ssid, const std::string& password) {
+    (void)password;
     log_.info("SimNetwork", ("WiFi connect: " + ssid).c_str());
     connected_ = true;
     return true;
@@ -37,6 +41,10 @@ void SimNetwork::startMDNS(const std::string& hostname) {
 
 void SimNetwork::stopMDNS() {
     log_.info("SimNetwork", "stopMDNS (no-op)");
+}
+
+std::string SimNetwork::getLocalIp() {
+    return localHost_;
 }
 
 HttpResponse SimNetwork::get(const std::string& url, const Headers& headers) {
@@ -78,7 +86,7 @@ HttpResponse SimNetwork::curlRequest(const std::string& method,
     if (method == "POST") {
         curl_easy_setopt(curl, CURLOPT_POST, 1L);
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)body.size());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
     }
 
     CURLcode res = curl_easy_perform(curl);
@@ -95,3 +103,5 @@ HttpResponse SimNetwork::curlRequest(const std::string& method,
     curl_easy_cleanup(curl);
     return response;
 }
+
+}  // namespace bindicator

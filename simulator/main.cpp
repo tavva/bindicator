@@ -1,8 +1,9 @@
 // ABOUTME: Entry point for Bindicator desktop simulator
-// ABOUTME: Creates simulator platform objects and runs the App
+// ABOUTME: Creates simulator platform objects (including localhost web server) and runs App
 #include <signal.h>
 #include <unistd.h>
 #include <ncurses.h>
+#include <cstdlib>
 
 #include "platform_simulator/sim_display.h"
 #include "platform_simulator/sim_network.h"
@@ -12,10 +13,13 @@
 #include "platform_simulator/sim_clock.h"
 #include "platform_simulator/sim_task_runner.h"
 #include "platform_simulator/sim_log.h"
-#include "platform/mailbox.h"
-#include "app/app.h"
-#include "app/calendar_result.h"
-#include "app/state_change.h"
+#include "src/platform/mailbox.h"
+#include "src/app/app.h"
+#include "src/app/calendar_result.h"
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
 
 static volatile bool running = true;
 
@@ -23,11 +27,28 @@ static void signalHandler(int) {
     running = false;
 }
 
+static bindicator::OAuthCredentials loadCredentials() {
+    bindicator::OAuthCredentials creds;
+#if __has_include("secrets.h")
+    creds.clientId = OAUTH_CLIENT_ID;
+    creds.clientSecret = OAUTH_CLIENT_SECRET;
+    creds.redirectUri = OAUTH_REDIRECT_URI;
+#endif
+    return creds;
+}
+
 int main() {
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);
 
-    // Initialise ncurses
+    uint16_t httpPort = 8080;
+    if (const char* envPort = getenv("SIMULATOR_PORT")) {
+        int parsed = std::atoi(envPort);
+        if (parsed > 0 && parsed < 65536) {
+            httpPort = static_cast<uint16_t>(parsed);
+        }
+    }
+
     initscr();
     start_color();
     use_default_colors();
@@ -37,40 +58,35 @@ int main() {
     nodelay(stdscr, TRUE);
     keypad(stdscr, TRUE);
 
-    // Create platform objects
-    SimInput simInput;
-    SimLog simLog(&simInput);
-    SimDisplay simDisplay;
-    SimNetwork simNetwork(simLog);
-    SimHttpServer simHttpServer(simLog);
-    SimStorage simStorage;
-    SimClock simClock;
-    SimTaskRunner simTaskRunner;
-    Mailbox<CalendarResult> calendarMailbox(4);
-    Mailbox<StateChange> renderMailbox(8);
+    bindicator::SimInput simInput;
+    bindicator::SimLog simLog(&simInput);
+    bindicator::SimDisplay simDisplay;
+    bindicator::SimNetwork simNetwork(simLog, "127.0.0.1:" + std::to_string(httpPort));
+    bindicator::SimHttpServer simHttpServer(simLog, httpPort);
+    bindicator::SimStorage simStorage;
+    bindicator::SimClock simClock;
+    bindicator::SimTaskRunner simTaskRunner;
+    bindicator::Mailbox<bindicator::CalendarResult> calendarMailbox(4);
 
-    // Initialise ncurses windows (must happen after initscr)
     simDisplay.initScreen();
     simInput.initScreen();
 
     simLog.info("Simulator", "Bindicator Simulator starting...");
 
-    // Wire up the App
-    App app(simDisplay, simNetwork, simHttpServer, simStorage,
-            simInput, simClock, simTaskRunner, simLog,
-            calendarMailbox, renderMailbox);
+    bindicator::App app(simDisplay, simNetwork, simHttpServer, simStorage,
+                        simInput, simClock, simTaskRunner, simLog,
+                        calendarMailbox, loadCredentials());
 
     app.setup();
 
-    simLog.info("Simulator", "Initialised. [b]=short press [l]=long press [q]=quit");
+    simLog.info("Simulator",
+                ("Web UI: http://127.0.0.1:" + std::to_string(simHttpServer.listenPort()) +
+                 "  [b]=short [l]=long [q]=quit").c_str());
 
-    // Main loop — input and app.loop() on main thread
-    while (running) {
+    while (running && !simInput.quitRequested()) {
         simInput.handleInput();
         app.loop();
 
-        // Touch console/input windows so ncurses redraws them
-        // (the matrix refreshes every frame and can cause other windows to blank)
         if (simInput.consoleWindow()) {
             touchwin(simInput.consoleWindow());
             wrefresh(simInput.consoleWindow());
@@ -83,7 +99,6 @@ int main() {
         usleep(10000);  // 10ms tick
     }
 
-    // Cleanup
     simInput.cleanupScreen();
     simDisplay.cleanupScreen();
     endwin();

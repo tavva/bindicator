@@ -1,7 +1,9 @@
 // ABOUTME: Tests for the Mailbox abstraction using the test fake
 // ABOUTME: Covers send/receive, FIFO ordering, capacity overflow, and empty receive
 #include <gtest/gtest.h>
-#include "platform/mailbox.h"
+#include "src/platform/mailbox.h"
+
+using namespace bindicator;
 
 TEST(MailboxTest, SendThenReceiveReturnsItem) {
     Mailbox<int> mailbox(4);

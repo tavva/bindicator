@@ -2,8 +2,10 @@
 // ABOUTME: Exposes pixel buffer and call counts for verification
 #pragma once
 
-#include "platform/display.h"
+#include "src/platform/display.h"
 #include <vector>
+
+namespace bindicator {
 
 class FakeDisplay : public Display {
 public:
@@ -27,3 +29,5 @@ public:
     uint8_t width() const override { return W; }
     uint8_t height() const override { return H; }
 };
+
+}  // namespace bindicator

@@ -2,7 +2,8 @@
 // ABOUTME: Uses the SimInput console panel when ncurses is active
 #include "sim_log.h"
 #include <cstdio>
-#include <cstring>
+
+namespace bindicator {
 
 SimLog::SimLog(SimInput* input) : input_(input) {}
 
@@ -30,3 +31,5 @@ const char* SimLog::levelStr(LogLevel level) const {
         default:              return "?";
     }
 }
+
+}  // namespace bindicator

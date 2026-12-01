@@ -5,8 +5,10 @@
 #include <ncurses.h>
 #include <mutex>
 #include <cstdint>
-#include "platform/display.h"
-#include "app/colour.h"
+#include "src/platform/display.h"
+#include "src/app/colour.h"
+
+namespace bindicator {
 
 class SimDisplay : public Display {
 public:
@@ -36,3 +38,5 @@ private:
 
     int mapColourPair(Colour c) const;
 };
+
+}  // namespace bindicator

@@ -2,24 +2,20 @@
 // ABOUTME: Ensures all headers compile cleanly with no missing includes
 #include <gtest/gtest.h>
 
-#include "app/colour.h"
-#include "app/bin_type.h"
-#include "app/state.h"
-#include "app/state_change.h"
-#include "app/calendar_result.h"
-#include "app/retry_policy.h"
-#include "platform/display.h"
-#include "platform/network.h"
-#include "platform/http_server.h"
-#include "platform/storage.h"
-#include "platform/input.h"
-#include "platform/clock.h"
-#include "platform/task_runner.h"
-#include "platform/log.h"
-
-TEST(TypesCompile, AllHeadersCompile) {
-    SUCCEED();
-}
+#include "src/app/colour.h"
+#include "src/app/bin_type.h"
+#include "src/app/state.h"
+#include "src/app/state_change.h"
+#include "src/app/calendar_result.h"
+#include "src/app/retry_policy.h"
+#include "src/platform/display.h"
+#include "src/platform/network.h"
+#include "src/platform/http_server.h"
+#include "src/platform/storage.h"
+#include "src/platform/input.h"
+#include "src/platform/clock.h"
+#include "src/platform/task_runner.h"
+#include "src/platform/log.h"
 
 #include "fakes/fake_storage.h"
 #include "fakes/fake_clock.h"
@@ -29,6 +25,12 @@ TEST(TypesCompile, AllHeadersCompile) {
 #include "fakes/fake_http_server.h"
 #include "fakes/fake_task_runner.h"
 #include "fakes/fake_log.h"
+
+using namespace bindicator;
+
+TEST(TypesCompile, AllHeadersCompile) {
+    SUCCEED();
+}
 
 TEST(FakesCompile, AllFakesCompile) {
     FakeStorage storage;
@@ -43,12 +45,13 @@ TEST(FakesCompile, AllFakesCompile) {
 }
 
 TEST(RetryPolicy, DelayCalculation) {
-    RetryPolicy policy{1000, 10000, 2.0};
+    RetryPolicy policy{1000, 10000, 2.0f};
     EXPECT_EQ(policy.delayForAttempt(0), 1000u);
     EXPECT_EQ(policy.delayForAttempt(1), 2000u);
     EXPECT_EQ(policy.delayForAttempt(2), 4000u);
     EXPECT_EQ(policy.delayForAttempt(3), 8000u);
-    EXPECT_EQ(policy.delayForAttempt(4), 10000u);  // capped at max
+    EXPECT_EQ(policy.delayForAttempt(4), 10000u);
+    EXPECT_EQ(policy.delayForAttempt(50), 10000u);  // does not overflow float
 }
 
 TEST(StateConversion, RoundTrips) {

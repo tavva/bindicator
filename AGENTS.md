@@ -6,7 +6,7 @@ This file provides guidance to agents such as Claude Code (claude.ai/code) when 
 
 The Bindicator is an ESP32-based IoT device that displays which bins (rubbish/recycling/etc.) need to be put out based on Google Calendar events. It features an LED matrix display, button interface, OAuth authentication with Google Calendar, and a web interface for setup and status.
 
-The firmware uses a layered architecture with platform abstractions, enabling the same application logic to run on ESP32 hardware and a native desktop simulator. All dependencies are injected — there are no globals.
+The firmware uses a layered architecture with platform abstractions inside `namespace bindicator`, enabling the same application logic to run on ESP32 hardware and a native desktop simulator. All dependencies are injected — there are no globals in `src/`.
 
 ## Tickets
 
@@ -18,6 +18,7 @@ Bindicator's tickets live in Macro, not Linear. Use the `macro` MCP server to fi
 - **Board FQBN**: `esp32:esp32:esp32s3:CDCOnBoot=cdc`
 - **Default Port**: `/dev/cu.usbmodem2101`
 - **Build System**: Arduino CLI via Makefile
+- **Libraries**: `Adafruit NeoPixel`, `ArduinoJson` (v7)
 
 ## Development Commands
 
@@ -30,28 +31,31 @@ make nocache        # Clean build and upload
 make just-upload    # Upload existing build without recompiling
 make monitor        # Open serial monitor (auto-reconnects)
 make update         # Update Arduino platform packages
-make simulator      # Build native desktop simulator (ncurses UI)
-make sim-run        # Build + run simulator
+make simulator      # Build native desktop simulator (ncurses UI + localhost HTTP server)
+make sim-run        # Build + run simulator (web UI at http://127.0.0.1:8080)
 make sim-clean      # Clean simulator build artifacts
+make test           # Build and run all native C++ unit tests
 ```
 
 ### Testing (Native C++)
 
 ```bash
 cd tests
-./run_tests.sh      # Build and run all unit tests (requires GoogleTest)
+./run_tests.sh      # Build and run all unit tests (requires GoogleTest + ArduinoJson)
 make test           # Alternative: run tests directly
 ```
 
-Tests require GoogleTest discoverable via pkg-config. Install with: `brew install googletest`
+Tests require GoogleTest discoverable via pkg-config (`brew install googletest`) and ArduinoJson (`~/Documents/Arduino/libraries/ArduinoJson/src`, overridable with `ARDUINO_JSON_INC`).
 
 ### Cloud Function
 
-The `cloud-run/` directory contains a Google Cloud Function (Node.js) used as the OAuth redirect handler for the device setup process.
+The `cloud-run/` directory contains a Google Cloud Function (Node.js) used as the OAuth redirect handler for the device setup process. It validates `device_ip` (private LAN IP, `localhost`, or `*.local`) and `callback_path` (`/oauth_callback`) before issuing a 302 redirect.
 
 ### Desktop Simulator (Native)
 
 - Lives in `simulator/` and runs the real application code with simulator platform implementations in an ncurses UI
+- Serves the real web UI on `http://127.0.0.1:8080` (override with `SIMULATOR_PORT=...`)
+- Set `SIMULATOR_EPHEMERAL=1` for in-memory-only storage
 - Build/run via `make simulator` or `make sim-run` (requires g++, pthreads, ncurses, curl)
 - Keyboard controls: `b` = short press, `l` = long press, `q` = quit
 
@@ -59,152 +63,107 @@ The `cloud-run/` directory contains a Google Cloud Function (Node.js) used as th
 
 ### Layer Model
 
-Four layers. Each depends only on layers below it.
+Four layers under `src/` (required so Arduino CLI auto-compiles all `.cpp` files recursively). All code lives in `namespace bindicator` to avoid collisions with ESP32 Arduino core globals (`Network`, `WebServer`).
 
 ```
 ┌──────────────────────────────────────────────────┐
 │  Application     State machine, renderer,        │
-│                  task orchestration               │
+│  (src/app/)      task orchestration               │
 ├──────────────────────────────────────────────────┤
 │  Services        Config, auth, calendar,         │
-│                  web server                       │
+│  (src/services/) web server                       │
 ├──────────────────────────────────────────────────┤
 │  Platform        Display, Network, HttpServer,   │
 │  Abstractions    Storage, Input, Clock,           │
-│                  TaskRunner, Log                  │
+│  (src/platform/) TaskRunner, Log, Mailbox         │
 ├──────────────────────────────────────────────────┤
 │  Platform Impl   ESP32  │  Simulator  │  Fakes   │
 │                  (build picks one)               │
 └──────────────────────────────────────────────────┘
 ```
 
-### Platform Abstractions (`platform/`)
+### Platform Abstractions (`src/platform/`)
 
 Pure abstract classes defining hardware contracts. No implementation, no state.
 
 - **Display** — pixel buffer for an 8x8 LED grid (`setPixel`, `clear`, `show`, `setBrightness`)
-- **Network** — WiFi connectivity (`connect`, `startAP`, `stopAP`, `startMDNS`) and HTTP client (`get`, `post`)
+- **Network** — WiFi connectivity (`connect`, `startAP`, `stopAP`, `startMDNS`, `getLocalIp`) and HTTP client (`get`, `post`)
 - **HttpServer** — route registration and request handling for the built-in web server
 - **Storage** — flat key-value persistence (`getString`, `putString`, `remove`, `clear`)
 - **Input** — button events with debouncing (`poll` returns `NONE`, `SHORT_PRESS`, or `LONG_PRESS`)
-- **Clock** — wall time (`now`, `localNow`), monotonic time (`millis`), NTP sync, timezone
+- **Clock** — wall time (`now`, `localNow`, `utcOffsetSeconds`), monotonic time (`millis`), NTP sync, timezone
 - **TaskRunner** — concurrency primitive (`createTask`, `delay`)
 - **Log** — structured logging with levels (DEBUG, INFO, WARN, ERROR) and tags
 
-**Mailbox** (`platform/mailbox.h`) is a typed, thread-safe, single-producer/single-consumer channel. It is a concrete template class (not virtual) whose implementation is selected at build time via `#ifdef`: `platform_esp32/esp32_mailbox.h` (FreeRTOS queues), `simulator/platform_simulator/sim_mailbox.h` (mutex + condition variable), or `tests/fakes/fake_mailbox.h` (synchronous for tests).
+**Mailbox** (`src/platform/mailbox.h`) is a typed, thread-safe, single-producer/single-consumer channel. It is a concrete template class selected at build time via `#ifdef`: `src/platform_esp32/esp32_mailbox.h` (FreeRTOS mutex + semaphore + `std::deque`, safe for C++ types), `simulator/platform_simulator/sim_mailbox.h` (`std::mutex` + `std::condition_variable` + `std::deque`), or `tests/fakes/fake_mailbox.h` (synchronous for tests). All three drop the oldest item when full.
 
 ### Platform Implementations
 
-**ESP32** (`platform_esp32/`): wraps Arduino/ESP-IDF APIs. `Esp32Storage` wraps Preferences, `Esp32Network` wraps WiFi + HTTPClient, `Esp32Display` wraps NeoPixel, etc.
+**ESP32** (`src/platform_esp32/`): wraps Arduino/ESP-IDF APIs. `Esp32Storage` wraps `Preferences` with lazy NVS open (never in a global constructor) and mutex synchronization; `Esp32Display` wraps `Adafruit_NeoPixel` with 180-degree mounting rotation; `Esp32Clock` translates common IANA timezones to POSIX TZ strings and uses `configTzTime`; `Esp32Network` wraps WiFi + HTTPClient with timeouts and transient retries; `Esp32Input` implements 50ms software debouncing.
 
-**Simulator** (`simulator/platform_simulator/`): wraps ncurses, pthreads, and host OS APIs. Runs the same application code on the desktop.
+**Simulator** (`simulator/platform_simulator/`): wraps ncurses, pthreads, libcurl, and a non-blocking localhost POSIX socket HTTP server (`SimHttpServer`). Runs the same application code on the desktop.
 
-### Services (`services/`)
+### Services (`src/services/`)
 
-Business logic. Each service receives platform abstractions via constructor injection.
+Business logic. Each service receives platform abstractions via constructor injection and uses `ArduinoJson` (v7) for all JSON parsing and serialisation.
 
-- **ConfigService** — typed access to persistent configuration (WiFi credentials, calendar ID, reset hour, timezone, bin types). Bin types are stored as serialised JSON and are user-configurable — not hardcoded enums.
-- **AuthService** — Google OAuth2 lifecycle: token refresh, auth code exchange, token caching. Dependencies: Network, Storage, Clock.
-- **CalendarService** — queries Google Calendar for today's events, matches titles against configured bin type patterns, returns matching `BinType` entries. Dependencies: Network, AuthService, ConfigService, Clock.
-- **WebServer** — registers HTTP routes on the platform HttpServer. Always running — setup and status routes coexist. Reads current state via the `StateProvider` interface. Dependencies: HttpServer, ConfigService, AuthService, CalendarService, StateProvider.
+- **ConfigService** — typed access to persistent configuration (WiFi credentials, calendar ID, reset hour, timezone, bin types). Bin types are stored as serialised JSON and are user-configurable.
+- **AuthService** — Google OAuth2 lifecycle: token refresh with 60s expiry safety buffer, 401 invalidation, auth code exchange, mutex-protected storage. Dependencies: Network, Storage, Clock, Log.
+- **CalendarService** — queries Google Calendar for today's events (using local RFC 3339 timezone offset and URL-encoded calendar ID), matches event summaries in `items` against configured bin type patterns, deduplicates due bins, and retries once on HTTP 401. Dependencies: Network, AuthService, ConfigService, Clock, Log.
+- **WebServer** — registers HTTP routes and serves a self-contained setup & status web UI (including custom bin type editor with colour pickers, Google Calendar picker, timezone/reset hour, Wi-Fi, and quick actions). Notifies `App` of live config changes via callbacks.
 
-A shared `bin_type_json.h` and `json_utils.h` provide JSON serialisation helpers used across services.
+Shared helpers: `src/services/bin_type_json.h` and `src/services/url_utils.h`.
 
-### Application Layer (`app/`)
+### Application Layer (`src/app/`)
 
-- **Bindicator** — the core state machine. Pure logic — no display, no network, no tasks. States: `LOADING`, `SETUP`, `IDLE`, `BIN_DUE`, `COMPLETED`, `ERROR_WIFI`, `ERROR_API`. Implements `StateProvider` for read-only state access. Dependencies: Clock, ConfigService, Storage.
-- **Renderer** — drives the LED display based on state changes. Owns all animation logic (loading spinner, bin image pulse, completion flash, error patterns). Dependencies: Display, Clock.
-- **App** — the top-level container. Creates all services, wires dependencies, manages task lifecycle. The only place that knows about concrete types. Dependencies: all platform abstractions + both mailboxes.
+- **Bindicator** — core state machine. Pure logic — no display, no network, no tasks. States: `LOADING`, `SETUP`, `IDLE`, `BIN_DUE`, `COMPLETED`, `ERROR_WIFI`, `ERROR_API`. Implements `StateProvider` for read-only state access. Tracks completion day/hour (`completed_at`, `completed_day`, `completed_hr`) so `shouldReset()` only resets once a reset boundary passes after completion.
+- **Renderer** — drives the LED display from the main loop at ~30 FPS. Uses time-based animations (`clock_.millis()`) and overflow-safe 0–255 colour scaling.
+- **App** — top-level container. Restores persisted state on boot, wires all services and web callbacks, schedules 15-minute periodic calendar polling, handles `RetryPolicy` exponential backoff for `ERROR_API` and `ERROR_WIFI`, and drives `Renderer` from `loop()`.
 
-Shared types in `app/`: `BinType`, `Colour`, `BindicatorState`, `StateChange`, `CalendarResult`, `RetryPolicy`, `StateProvider`.
+Shared types in `src/app/`: `BinType`, `Colour`, `BindicatorState`, `StateChange`, `CalendarResult`, `RetryPolicy`, `StateProvider`.
 
 ### Threading Model
 
-The firmware uses two FreeRTOS tasks (pthreads in the simulator):
-
-- **Main loop** (`App::loop()`) — owns the state machine. Polls Input, checks for completed-state reset, reads calendar results from the mailbox, handles web server requests, detects state changes and pushes them to the render mailbox.
-- **Calendar task** (Core 0) — periodically calls `CalendarService::checkToday()` and posts `CalendarResult` to the calendar mailbox.
-- **Render task** (Core 1) — reads `StateChange` from the render mailbox and calls `Renderer::render()` to drive animations.
-
-Only the main loop reads or mutates the `Bindicator` state machine. Cross-thread communication uses `Mailbox<T>` — each mailbox has exactly one writer and one reader. No mutexes are needed on the state machine.
-
-### Dependency Injection
-
-No globals anywhere. The entry point (`bindicator.ino` for ESP32, `simulator/main.cpp` for simulator) creates all platform objects and passes them into `App`. `App::setup()` creates services in dependency order and passes them to each other via constructors.
+- **Main loop** (`App::loop()`) — owns `Bindicator` and `Renderer`. Polls `Input`, processes web server callbacks and `HttpServer::handleClient()`, reads `CalendarResult` from `calendarMailbox_`, checks reset boundaries, manages WiFi/AP/mDNS and retry schedules, and renders at ~30 FPS.
+- **Calendar task** (Core 0 / pthread) — spawned on demand (boot, 15-minute poll, retry, reset, or manual check) to call `CalendarService::checkToday()` and post `CalendarResult` to `calendarMailbox_`. Guarded by `calendarCheckInFlight_` so only one check runs at a time.
 
 ### Network Reachability
 
-The web server is always running. AP mode activates when the device is in `SETUP` state or when WiFi is lost (`ERROR_WIFI`). In normal operation, the device is reachable via `bindicator.local` or its home network IP. mDNS is only available when STA is connected.
-
-### Calendar Event Detection
-
-The system scans Google Calendar for today's events and matches titles against configured bin type patterns. Default patterns: `(recycling)` and `(rubbish)`. Bin types (name, pattern, colour) are data stored in ConfigService, not hardcoded.
+The web server is always running. AP mode activates in `SETUP` state or when WiFi is lost (`ERROR_WIFI`). In normal operation, the device is reachable via `bindicator.local` or its home network IP. `/oauth` derives the callback host from the HTTP `Host` header (falling back to `Network::getLocalIp()`).
 
 ### Persistent State
 
-All state persists via the `Storage` interface (flat key-value). Key categories:
+All state persists via the `Storage` interface (flat key-value). Every key is **≤ 15 characters** to satisfy ESP32 NVS limits:
 
 - **Configuration**: `wifi_ssid`, `wifi_password`, `calendar_id`, `reset_hour`, `timezone`, `bin_types`
-- **OAuth**: `oauth_refresh_token`, `oauth_access_token`, `oauth_token_expiry`
-- **Device state**: `device_state`, `due_bin_types`, `completed_at`
+- **OAuth**: `oauth_refresh`, `oauth_access`, `oauth_expiry`
+- **Device state**: `device_state`, `due_bin_types`, `completed_at`, `completed_day`, `completed_hr`, `migration_done`
 
-On boot, the device restores state from storage. `COMPLETED` checks the reset hour (default 3am local time) to decide whether to reset. Legacy Preferences namespaces from the old firmware are migrated on first boot (`platform_esp32/legacy_migration.cpp`).
+On boot, `App::setup()` restores state from storage. Legacy Preferences namespaces (`system`, `oauth`) from pre-rewrite firmware are migrated once on first boot (`src/platform_esp32/legacy_migration.cpp`).
 
 ## Testing Strategy
 
-The platform abstraction layer makes every component testable with fakes. Tests use GoogleTest (discovered via pkg-config).
-
-### Test Fakes (`tests/fakes/`)
-
-Each platform abstraction has an in-memory fake: `FakeDisplay`, `FakeNetwork`, `FakeHttpServer`, `FakeStorage`, `FakeInput`, `FakeClock`, `FakeTaskRunner`, `FakeLog`, `FakeMailbox`. These are injected into real service and application code — tests exercise real logic, not mocked behaviour.
+The platform abstraction layer makes every component testable with fakes (`tests/fakes/`). Tests use GoogleTest (discovered via pkg-config) and compile production code with `-DTESTING`.
 
 ### Test Suite (`tests/unit/`)
 
-88 unit and integration tests covering:
-- State machine transitions, edge cases, and reset timing (`bindicator_new_test.cpp`)
-- Calendar event parsing and bin type matching (`calendar_service_test.cpp`)
-- OAuth token refresh, expiry, and auth flow (`auth_service_test.cpp`)
-- Configuration defaults and bin type serialisation (`config_service_test.cpp`)
-- Renderer animation selection per state (`renderer_test.cpp`)
-- Web server route responses (`web_server_test.cpp`)
-- Mailbox thread safety (`mailbox_test.cpp`)
-- App container wiring, WiFi/AP management, state change detection (`app_test.cpp`)
+Covers:
+- State machine transitions, persistence, same-day & next-day reset boundaries (`bindicator_new_test.cpp`)
+- Calendar event parsing (pretty-printed Google JSON, top-level summary immunity, dedup, cancelled events, nested `calendarList`, 401 retry, URL encoding & UTC offset) (`calendar_service_test.cpp`)
+- OAuth token refresh, pretty-printed JSON, safety buffer, 401 invalidation, URL encoding, NVS key lengths (`auth_service_test.cpp`)
+- Configuration defaults, NVS key lengths, corrupt-input safety, bin type serialisation (`config_service_test.cpp`)
+- Renderer animation selection, overflow-safe 0–255 pulsing, time-based spinner, frame pacing (`renderer_test.cpp`)
+- Web server route responses, validation, callbacks, OAuth host resolution, custom bins UI (`web_server_test.cpp`)
+- Mailbox FIFO & drop-oldest semantics (`mailbox_test.cpp`)
+- App container wiring, reboot recovery, periodic polling, backoff retries, button input, live web callbacks (`app_test.cpp`)
 - Shared type compilation (`types_compile_test.cpp`)
-
-Tests compile production C++ code with `-DTESTING` flag and link against the fake implementations.
-
-## Important Files
-
-- `bindicator.ino` — ESP32 entry point (creates platform objects, delegates to App)
-- `app/app.cpp/h` — top-level container, wiring, task management
-- `app/bindicator.cpp/h` — core state machine
-- `app/renderer.cpp/h` — display/animation logic
-- `app/state.h` — `BindicatorState` enum and string conversion
-- `app/bin_type.h` — `BinType` struct
-- `app/state_provider.h` — read-only state interface
-- `platform/` — abstract interfaces for all hardware dependencies
-- `platform/mailbox.h` — build-time dispatch to platform-specific Mailbox implementation
-- `platform_esp32/` — ESP32 implementations of platform interfaces
-- `platform_esp32/legacy_migration.cpp/h` — one-time migration from old Preferences format
-- `simulator/platform_simulator/` — simulator implementations of platform interfaces
-- `simulator/main.cpp` — simulator entry point
-- `services/config_service.cpp/h` — persistent configuration access
-- `services/auth_service.cpp/h` — OAuth2 token management
-- `services/calendar_service.cpp/h` — Google Calendar API integration
-- `services/web_server.cpp/h` — HTTP route registration for setup and status
-- `services/bin_type_json.h` — JSON serialisation for bin types
-- `services/json_utils.h` — shared JSON parsing helpers
-- `tests/fakes/` — test fakes for platform abstractions
-- `tests/unit/` — unit and integration tests
-- `secrets.h` — OAuth credentials (not committed)
-- `cloud-run/` — Google Cloud Function for OAuth redirect
 
 ## Code Structure Notes
 
 - All source files start with two `ABOUTME:` comment lines explaining what the file does
-- Header files use `#pragma once`
-- State changes must go through `Bindicator::transitionTo()` to ensure persistence
-- No globals — everything via dependency injection through constructors
-- The state machine is single-owner: only the main loop mutates it
-- OAuth tokens are automatically refreshed when expired (handled in `AuthService`)
-- ESP32 builds use `-DESP32_PLATFORM`; tests use `-DTESTING`
+- All headers in `src/` use both `#pragma once` and `#ifndef BINDICATOR_...` include guards (Arduino CLI stages sketch headers across paths)
+- All firmware code lives under `src/` and inside `namespace bindicator`
+- Keep all Storage/NVS keys ≤ 15 characters
+- State changes must go through `Bindicator::transitionTo()` / `markBinsDone()` / `undoBinsDone()` to ensure persistence
+- No globals in `src/` — everything via dependency injection through constructors
+- `secrets.h` (uncommitted) supplies `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_REDIRECT_URI` to `bindicator.ino` and `simulator/main.cpp`

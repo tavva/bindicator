@@ -1,13 +1,15 @@
 // ABOUTME: Simulator network using libcurl for HTTP and no-op WiFi
-// ABOUTME: WiFi connect/isConnected always succeed; AP/mDNS log but do nothing
+// ABOUTME: Tracks simulated WiFi connection state and localhost IP
 #pragma once
 
-#include "platform/network.h"
-#include "platform/log.h"
+#include "src/platform/network.h"
+#include "src/platform/log.h"
+
+namespace bindicator {
 
 class SimNetwork : public Network {
 public:
-    explicit SimNetwork(Log& log);
+    explicit SimNetwork(Log& log, std::string localHost = "127.0.0.1:8080");
 
     bool connect(const std::string& ssid, const std::string& password) override;
     bool isConnected() override;
@@ -15,6 +17,7 @@ public:
     void stopAP() override;
     void startMDNS(const std::string& hostname) override;
     void stopMDNS() override;
+    std::string getLocalIp() override;
 
     HttpResponse get(const std::string& url, const Headers& headers = {}) override;
     HttpResponse post(const std::string& url, const std::string& body,
@@ -22,6 +25,7 @@ public:
 
 private:
     Log& log_;
+    std::string localHost_;
     bool connected_ = false;
 
     HttpResponse curlRequest(const std::string& method,
@@ -29,3 +33,5 @@ private:
                              const std::string& body,
                              const Headers& headers);
 };
+
+}  // namespace bindicator

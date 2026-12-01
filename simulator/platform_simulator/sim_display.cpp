@@ -2,6 +2,8 @@
 // ABOUTME: Ported from ncurses_display.cpp with per-instance state
 #include "sim_display.h"
 
+namespace bindicator {
+
 SimDisplay::SimDisplay() {}
 
 SimDisplay::~SimDisplay() {
@@ -11,7 +13,6 @@ SimDisplay::~SimDisplay() {
 void SimDisplay::initScreen() {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // Colour pairs for the matrix
     init_pair(1, COLOR_BLACK, COLOR_BLACK);
     init_pair(2, COLOR_RED, COLOR_RED);
     init_pair(3, COLOR_GREEN, COLOR_GREEN);
@@ -25,7 +26,7 @@ void SimDisplay::initScreen() {
     getmaxyx(stdscr, rows, cols);
     (void)cols;
 
-    int matrixWidth = 22;  // 8*2 pixels + borders + padding
+    int matrixWidth = 22;
     int inputHeight = 3;
     matrixWin_ = newwin(rows - inputHeight, matrixWidth, 0, 0);
 
@@ -88,14 +89,16 @@ int SimDisplay::mapColourPair(Colour c) const {
     if (r == 0 && g == 0 && b == 0) return 1;
 
     int maxCh = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
-    if (maxCh < 30) return 1;
+    if (maxCh < 20) return 1;
 
-    if (r == g && g == b)          return 8; // white/grey
+    if (r == g && g == b)           return 8; // white/grey
     if (r > 10 && g > 10 && b < 10) return 5; // yellow
     if (r < 10 && g > 10 && b > 10) return 6; // cyan
     if (r > 10 && g < 10 && b > 10) return 7; // magenta
-    if (r > g && r > b)            return 2; // red
-    if (g > r && g > b)            return 3; // green
-    if (b > r && b > g)            return 4; // blue
+    if (r > g && r > b)             return 2; // red
+    if (g > r && g > b)             return 3; // green
+    if (b > r && b > g)             return 4; // blue
     return 8;
 }
+
+}  // namespace bindicator

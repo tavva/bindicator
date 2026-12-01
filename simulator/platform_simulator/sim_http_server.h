@@ -1,22 +1,30 @@
-// ABOUTME: Stub HTTP server for the simulator — routes are recorded but never called
-// ABOUTME: The simulator doesn't serve HTTP; begin() logs and handleClient() is a no-op
+// ABOUTME: Localhost POSIX socket HTTP server for the desktop simulator
+// ABOUTME: Serves the real WebServer routes so setup and custom bins UI work in a browser
 #pragma once
 
-#include "platform/http_server.h"
-#include "platform/log.h"
+#include "src/platform/http_server.h"
+#include "src/platform/log.h"
 #include <vector>
+
+namespace bindicator {
 
 class SimHttpServer : public HttpServer {
 public:
-    explicit SimHttpServer(Log& log);
+    explicit SimHttpServer(Log& log, uint16_t defaultPort = 8080);
+    ~SimHttpServer() override;
 
     void on(const std::string& path, const std::string& method,
             RouteHandler handler) override;
     void handleClient() override;
     void begin(uint16_t port = 80) override;
 
+    uint16_t listenPort() const { return port_; }
+
 private:
     Log& log_;
+    uint16_t defaultPort_;
+    uint16_t port_ = 8080;
+    int listenFd_ = -1;
 
     struct Route {
         std::string path;
@@ -25,4 +33,8 @@ private:
     };
 
     std::vector<Route> routes_;
+
+    void serveClient(int clientFd);
 };
+
+}  // namespace bindicator

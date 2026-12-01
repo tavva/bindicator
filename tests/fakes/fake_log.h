@@ -2,9 +2,11 @@
 // ABOUTME: Stores messages in a vector; no output by default
 #pragma once
 
-#include "platform/log.h"
+#include "src/platform/log.h"
 #include <vector>
 #include <string>
+
+namespace bindicator {
 
 struct LogEntry {
     LogLevel level;
@@ -26,3 +28,5 @@ public:
         return false;
     }
 };
+
+}  // namespace bindicator

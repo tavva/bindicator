@@ -1,12 +1,14 @@
 // ABOUTME: Simulator keyboard input mapped to button presses
-// ABOUTME: 'b' = SHORT_PRESS, 'l' = LONG_PRESS; ported from ncurses_display input
+// ABOUTME: 'b' = SHORT_PRESS, 'l' = LONG_PRESS, 'q' = clean shutdown
 #pragma once
 
 #include <ncurses.h>
 #include <mutex>
 #include <string>
 #include <queue>
-#include "platform/input.h"
+#include "src/platform/input.h"
+
+namespace bindicator {
 
 class SimInput : public Input {
 public:
@@ -14,18 +16,14 @@ public:
 
     InputEvent poll() override;
 
-    // ncurses lifecycle — called from main loop
     void initScreen();
     void cleanupScreen();
-
-    // Process ncurses keyboard — call from main loop before poll()
     void handleInput();
+    bool quitRequested() const { return quitRequested_; }
 
-    // Console window for log output
     WINDOW* consoleWindow() const { return consoleWin_; }
     WINDOW* inputWindow() const { return inputWin_; }
 
-    // Print to the console panel
     void printConsole(const char* text);
 
 private:
@@ -35,8 +33,11 @@ private:
     std::mutex displayMutex_;
 
     InputEvent pendingEvent_ = InputEvent::NONE;
+    bool quitRequested_ = false;
+    int consoleLine_ = 0;
 
-    // Serial command buffer for typed input
     std::string inputBuffer_;
     std::queue<std::string> commandQueue_;
 };
+
+}  // namespace bindicator

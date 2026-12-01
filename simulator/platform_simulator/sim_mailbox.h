@@ -1,24 +1,28 @@
-// ABOUTME: Simulator Mailbox using std::mutex and std::condition_variable
-// ABOUTME: Thread-safe queue matching the ESP32 FreeRTOS Mailbox interface
+// ABOUTME: Simulator Mailbox using std::mutex, std::condition_variable, and std::deque
+// ABOUTME: Thread-safe queue matching ESP32 and FakeMailbox drop-oldest semantics
 #pragma once
 
-#include <queue>
+#include <deque>
 #include <mutex>
 #include <condition_variable>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+
+namespace bindicator {
 
 template <typename T>
 class Mailbox {
 public:
-    explicit Mailbox(size_t capacity) : capacity_(capacity) {}
+    explicit Mailbox(size_t capacity) : capacity_(capacity > 0 ? capacity : 1) {}
 
     void send(const T& item) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (queue_.size() < capacity_) {
-            queue_.push(item);
-            cv_.notify_one();
+        while (queue_.size() >= capacity_) {
+            queue_.pop_front();
         }
+        queue_.push_back(item);
+        cv_.notify_one();
     }
 
     bool receive(T& item, uint32_t timeoutMs) {
@@ -31,18 +35,19 @@ public:
                 return false;
             }
         }
-        item = queue_.front();
-        queue_.pop();
+        item = std::move(queue_.front());
+        queue_.pop_front();
         return true;
     }
 
 private:
     size_t capacity_;
-    std::queue<T> queue_;
+    std::deque<T> queue_;
     std::mutex mutex_;
     std::condition_variable cv_;
 
-    // Non-copyable
     Mailbox(const Mailbox&) = delete;
     Mailbox& operator=(const Mailbox&) = delete;
 };
+
+}  // namespace bindicator

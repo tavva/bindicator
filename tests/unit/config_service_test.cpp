@@ -1,9 +1,12 @@
 // ABOUTME: Tests for ConfigService — typed access to persistent configuration
-// ABOUTME: Covers defaults, getters/setters, bin type serialisation, isConfigured
+// ABOUTME: Covers defaults, NVS key limits, safe parsing, bin serialisation, isConfigured
 #include <gtest/gtest.h>
+#include <cstring>
 #include "fakes/fake_storage.h"
 #include "fakes/fake_log.h"
-#include "services/config_service.h"
+#include "src/services/config_service.h"
+
+using namespace bindicator;
 
 class ConfigServiceTest : public ::testing::Test {
 protected:
@@ -11,6 +14,16 @@ protected:
     FakeLog log;
     ConfigService config{storage, log};
 };
+
+TEST_F(ConfigServiceTest, AllNvsKeysFitWithin15Chars) {
+    EXPECT_LE(std::strlen(ConfigService::KEY_WIFI_SSID), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_WIFI_PASSWORD), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_CALENDAR_ID), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_RESET_HOUR), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_TIMEZONE), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_BIN_TYPES), 15u);
+    EXPECT_LE(std::strlen(ConfigService::KEY_OAUTH_REFRESH_TOKEN), 15u);
+}
 
 TEST_F(ConfigServiceTest, DefaultWifiCredentials) {
     EXPECT_EQ(config.getWifiSSID(), "");
@@ -37,9 +50,18 @@ TEST_F(ConfigServiceTest, DefaultResetHour) {
     EXPECT_EQ(config.getResetHour(), 3);
 }
 
-TEST_F(ConfigServiceTest, SetAndGetResetHour) {
+TEST_F(ConfigServiceTest, SetAndGetResetHourClampsRange) {
     config.setResetHour(5);
     EXPECT_EQ(config.getResetHour(), 5);
+    config.setResetHour(-4);
+    EXPECT_EQ(config.getResetHour(), 0);
+    config.setResetHour(99);
+    EXPECT_EQ(config.getResetHour(), 23);
+}
+
+TEST_F(ConfigServiceTest, CorruptResetHourFallsBackToDefault) {
+    storage.putString(ConfigService::KEY_RESET_HOUR, "not-a-number");
+    EXPECT_EQ(config.getResetHour(), 3);
 }
 
 TEST_F(ConfigServiceTest, DefaultTimezone) {
@@ -62,16 +84,23 @@ TEST_F(ConfigServiceTest, DefaultBinTypes) {
     EXPECT_EQ(types[1].colour, Colour(255, 0, 0));
 }
 
-TEST_F(ConfigServiceTest, SetAndGetBinTypes) {
+TEST_F(ConfigServiceTest, SetAndGetBinTypesWithEscapedCharacters) {
     std::vector<BinType> custom = {
-        {"garden", "(garden)", Colour(0, 128, 0)},
+        {"garden \"green\"", "(garden waste)", Colour(0, 128, 0)},
     };
     config.setBinTypes(custom);
     auto result = config.getBinTypes();
     ASSERT_EQ(result.size(), 1u);
-    EXPECT_EQ(result[0].name, "garden");
-    EXPECT_EQ(result[0].pattern, "(garden)");
+    EXPECT_EQ(result[0].name, "garden \"green\"");
+    EXPECT_EQ(result[0].pattern, "(garden waste)");
     EXPECT_EQ(result[0].colour, Colour(0, 128, 0));
+}
+
+TEST_F(ConfigServiceTest, CorruptBinTypesFallsBackToDefaults) {
+    storage.putString(ConfigService::KEY_BIN_TYPES, "{broken json");
+    auto result = config.getBinTypes();
+    ASSERT_EQ(result.size(), 2u);
+    EXPECT_EQ(result[0].name, "recycling");
 }
 
 TEST_F(ConfigServiceTest, IsConfiguredRequiresAll) {
@@ -81,13 +110,12 @@ TEST_F(ConfigServiceTest, IsConfiguredRequiresAll) {
     config.setWifiPassword("pass");
     EXPECT_FALSE(config.isConfigured());  // still missing oauth
 
-    storage.putString("oauth_refresh_token", "tok");
-    EXPECT_TRUE(config.isConfigured());  // wifi + oauth + calendar_id has default
+    storage.putString(ConfigService::KEY_OAUTH_REFRESH_TOKEN, "tok");
+    EXPECT_TRUE(config.isConfigured());
 }
 
 TEST_F(ConfigServiceTest, PersistsToStorage) {
     config.setWifiSSID("net");
-    // Create a new ConfigService reading from the same storage
     ConfigService config2(storage, log);
     EXPECT_EQ(config2.getWifiSSID(), "net");
 }

@@ -2,8 +2,10 @@
 // ABOUTME: Implements Storage interface with a std::map backing store
 #pragma once
 
-#include "platform/storage.h"
+#include "src/platform/storage.h"
 #include <map>
+
+namespace bindicator {
 
 class FakeStorage : public Storage {
 public:
@@ -27,3 +29,5 @@ public:
         data.clear();
     }
 };
+
+}  // namespace bindicator

@@ -1,9 +1,11 @@
 // ABOUTME: Tests for the Renderer animation driver
-// ABOUTME: Covers all visual states: loading, idle, bin due, completed, errors, setup
+// ABOUTME: Covers all visual states, overflow-safe pulsing, time-based spinner, frame pacing
 #include <gtest/gtest.h>
 #include "fakes/fake_display.h"
 #include "fakes/fake_clock.h"
-#include "app/renderer.h"
+#include "src/app/renderer.h"
+
+using namespace bindicator;
 
 class RendererTest : public ::testing::Test {
 protected:
@@ -21,16 +23,16 @@ protected:
         return false;
     }
 
-    bool hasPixelWithColourComponent(int component) {
-        // component: 0=r, 1=g, 2=b
+    uint8_t maxComponent(int component) {
+        uint8_t maxVal = 0;
         for (int y = 0; y < FakeDisplay::H; y++)
             for (int x = 0; x < FakeDisplay::W; x++) {
                 uint8_t val = (component == 0) ? display.pixels[y][x].r :
                               (component == 1) ? display.pixels[y][x].g :
                                                  display.pixels[y][x].b;
-                if (val != 0) return true;
+                if (val > maxVal) maxVal = val;
             }
-        return false;
+        return maxVal;
     }
 };
 
@@ -41,29 +43,69 @@ TEST_F(RendererTest, LoadingStateSetsPixels) {
     EXPECT_TRUE(hasAnyPixelSet());
 }
 
+TEST_F(RendererTest, LoadingSpinnerAdvancesWithTimeNotCallCount) {
+    clock.advanceMs(100);
+    StateChange change{BindicatorState::IDLE, BindicatorState::LOADING, {}};
+    renderer.update(change);
+    renderer.render();
+    // Initial step 0 puts pixel at (col=1, row=1)
+    EXPECT_GT(display.pixels[1][1].r, 0u);
+
+    // Advance 80ms -> step 1 puts pixel at (col=2, row=1)
+    clock.advanceMs(80);
+    renderer.render();
+    EXPECT_EQ(display.pixels[1][1].r, 0u);
+    EXPECT_GT(display.pixels[1][2].r, 0u);
+}
+
+TEST_F(RendererTest, FramePacingThrottlesRapidRenderCalls) {
+    clock.advanceMs(100);
+    StateChange change{BindicatorState::IDLE, BindicatorState::LOADING, {}};
+    renderer.update(change);
+    renderer.render();
+    int showsAfterFirst = display.showCount;
+
+    // Immediate second render (0ms elapsed) is throttled
+    renderer.render();
+    EXPECT_EQ(display.showCount, showsAfterFirst);
+
+    // After 40ms, next frame renders
+    clock.advanceMs(40);
+    renderer.render();
+    EXPECT_EQ(display.showCount, showsAfterFirst + 1);
+}
+
 TEST_F(RendererTest, IdleStateClearsDisplay) {
-    // First set some pixels via loading
     StateChange loading{BindicatorState::IDLE, BindicatorState::LOADING, {}};
     renderer.update(loading);
     renderer.render();
     EXPECT_TRUE(hasAnyPixelSet());
 
-    // Now transition to idle
     StateChange idle{BindicatorState::LOADING, BindicatorState::IDLE, {}};
     renderer.update(idle);
     renderer.render();
     EXPECT_FALSE(hasAnyPixelSet());
 }
 
-TEST_F(RendererTest, BinDueSetsPixelsInBinColour) {
-    BinType recycling{"recycling", "(recycling)", Colour(0, 50, 0)};
+TEST_F(RendererTest, BinDuePulsesFull255ColourWithoutOverflow) {
+    // Full 255 green (default ConfigService colour) must rise smoothly to peak 255 without wrapping
+    BinType recycling{"recycling", "(recycling)", Colour(0, 255, 0)};
     StateChange change{BindicatorState::LOADING, BindicatorState::BIN_DUE, {recycling}};
-    // Advance clock so pulse brightness is non-zero
-    clock.advanceMs(750);
+    clock.advanceMs(1000);
     renderer.update(change);
-    renderer.render();
-    EXPECT_TRUE(hasAnyPixelSet());
-    EXPECT_TRUE(hasPixelWithColourComponent(1)); // green component set
+
+    uint8_t prev = 0;
+    // Quarter period (0ms -> 750ms): sine rises monotonically from mid (~63) to peak (255)
+    for (int t = 0; t <= 750; t += 50) {
+        if (t > 0) clock.advanceMs(50);
+        renderer.render();
+        uint8_t g = maxComponent(1);
+        EXPECT_GE(g, prev) << "Brightness wrapped/dropped at t=" << t;
+        prev = g;
+    }
+    EXPECT_GE(prev, 250u);
+    EXPECT_EQ(maxComponent(0), 0u);
+    EXPECT_EQ(maxComponent(2), 0u);
 }
 
 TEST_F(RendererTest, CompletedStateSetsPixels) {
@@ -72,6 +114,7 @@ TEST_F(RendererTest, CompletedStateSetsPixels) {
     renderer.update(change);
     renderer.render();
     EXPECT_TRUE(hasAnyPixelSet());
+    EXPECT_GT(maxComponent(1), 0u);
 }
 
 TEST_F(RendererTest, ErrorWifiSetsPixels) {
@@ -97,44 +140,26 @@ TEST_F(RendererTest, SetupStateSetsPixels) {
     EXPECT_TRUE(hasAnyPixelSet());
 }
 
-TEST_F(RendererTest, UpdateWithNewStateChangesRendering) {
-    // Start with loading
-    StateChange loading{BindicatorState::IDLE, BindicatorState::LOADING, {}};
-    renderer.update(loading);
-    renderer.render();
-    int loadingShowCount = display.showCount;
-
-    // Transition to idle — should clear
-    display.clear();
-    StateChange idle{BindicatorState::LOADING, BindicatorState::IDLE, {}};
-    renderer.update(idle);
-    renderer.render();
-    EXPECT_FALSE(hasAnyPixelSet());
-    EXPECT_GT(display.showCount, loadingShowCount);
-}
-
 TEST_F(RendererTest, MultipleBinTypesCycleBetweenColours) {
-    BinType recycling{"recycling", "(recycling)", Colour(0, 50, 0)};
-    BinType rubbish{"rubbish", "(rubbish)", Colour(40, 10, 0)};
+    BinType recycling{"recycling", "(recycling)", Colour(0, 255, 0)};
+    BinType rubbish{"rubbish", "(rubbish)", Colour(255, 0, 0)};
     StateChange change{BindicatorState::LOADING, BindicatorState::BIN_DUE,
                        {recycling, rubbish}};
     clock.advanceMs(750);
     renderer.update(change);
 
-    // Render at first time — should use one colour
     renderer.render();
-    EXPECT_TRUE(hasAnyPixelSet());
+    EXPECT_GT(maxComponent(1), 0u);
+    EXPECT_EQ(maxComponent(0), 0u);
 
-    // Advance well past one cycle and render again — still has pixels
-    clock.advanceMs(4000);
-    display.clear();
+    // Advance past 3000ms cycle interval -> switches to rubbish (red)
+    clock.advanceMs(3100);
     renderer.render();
-    EXPECT_TRUE(hasAnyPixelSet());
+    EXPECT_GT(maxComponent(0), 0u);
+    EXPECT_EQ(maxComponent(1), 0u);
 }
 
 TEST_F(RendererTest, RenderWithoutUpdateDoesNotCrash) {
-    // Renderer starts in a default state; render should be safe
     renderer.render();
-    // No assertion needed beyond not crashing, but show should have been called
     EXPECT_GT(display.showCount, 0);
 }

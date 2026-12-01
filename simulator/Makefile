@@ -1,5 +1,6 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -Wall -DSIMULATOR -I.. -Iplatform_simulator
+ARDUINO_JSON_INC ?= $(HOME)/Documents/Arduino/libraries/ArduinoJson/src
+CXXFLAGS = -std=c++17 -Wall -DSIMULATOR -I.. -Iplatform_simulator -I$(ARDUINO_JSON_INC)
 LDFLAGS = -pthread -lcurl -lncurses
 
 TARGET = simulator
@@ -14,23 +15,22 @@ PLATFORM_SRCS = platform_simulator/sim_display.cpp \
                 platform_simulator/sim_task_runner.cpp \
                 platform_simulator/sim_log.cpp
 
-# Services sources (from parent directory)
-SERVICES_SRCS = ../services/config_service.cpp \
-                ../services/auth_service.cpp \
-                ../services/calendar_service.cpp \
-                ../services/web_server.cpp
+# Services sources (from parent src/services directory)
+SERVICES_SRCS = ../src/services/config_service.cpp \
+                ../src/services/auth_service.cpp \
+                ../src/services/calendar_service.cpp \
+                ../src/services/web_server.cpp
 
-# App sources (from parent directory)
-APP_SRCS = ../app/app.cpp \
-           ../app/bindicator.cpp \
-           ../app/renderer.cpp
+# App sources (from parent src/app directory)
+APP_SRCS = ../src/app/app.cpp \
+           ../src/app/bindicator.cpp \
+           ../src/app/renderer.cpp
 
 # Simulator entry point
 SIM_SRCS = main.cpp
 
 ALL_SRCS = $(SIM_SRCS) $(PLATFORM_SRCS) $(SERVICES_SRCS) $(APP_SRCS)
 
-# Build objects in place (platform_simulator/ and local), services/app in CWD
 PLATFORM_OBJS = $(PLATFORM_SRCS:.cpp=.o)
 SIM_OBJS = $(SIM_SRCS:.cpp=.o)
 SERVICES_OBJS = $(notdir $(SERVICES_SRCS:.cpp=.o))
@@ -45,31 +45,28 @@ all: $(TARGET)
 $(TARGET): $(ALL_OBJS)
 	$(CXX) $(ALL_OBJS) -o $(TARGET) $(LDFLAGS)
 
-# Local and platform_simulator objects
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Service objects (compile from parent services/ directory)
-config_service.o: ../services/config_service.cpp
+config_service.o: ../src/services/config_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-auth_service.o: ../services/auth_service.cpp
+auth_service.o: ../src/services/auth_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-calendar_service.o: ../services/calendar_service.cpp
+calendar_service.o: ../src/services/calendar_service.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-web_server.o: ../services/web_server.cpp
+web_server.o: ../src/services/web_server.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# App objects (compile from parent app/ directory)
-app.o: ../app/app.cpp
+app.o: ../src/app/app.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-bindicator.o: ../app/bindicator.cpp
+bindicator.o: ../src/app/bindicator.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-renderer.o: ../app/renderer.cpp
+renderer.o: ../src/app/renderer.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
