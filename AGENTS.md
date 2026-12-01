@@ -8,6 +8,10 @@ The Bindicator is an ESP32-based IoT device that displays which bins (rubbish/re
 
 The firmware uses a layered architecture with platform abstractions, enabling the same application logic to run on ESP32 hardware and a native desktop simulator. All dependencies are injected — there are no globals.
 
+## Tickets
+
+Bindicator's tickets live in Macro, not Linear. Use the `macro` MCP server to find, file and update them.
+
 ## Hardware Platform
 
 - **Target**: ESP32 (specifically ESP32-S3)
