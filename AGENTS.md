@@ -35,7 +35,11 @@ make simulator      # Build native desktop simulator (ncurses UI + localhost HTT
 make sim-run        # Build + run simulator (web UI at http://127.0.0.1:8080)
 make sim-clean      # Clean simulator build artifacts
 make test           # Build and run all native C++ unit tests
+make enclosure      # Copy the enclosure design from the open nurb app; rebuild print files and pictures
+make hooks          # Turn on the git hooks (once per clone; needs gitleaks)
 ```
+
+The hooks in `.githooks/` scan staged changes on commit, and unpushed commits on push, for secrets.
 
 ### Testing (Native C++)
 
@@ -46,6 +50,10 @@ make test           # Alternative: run tests directly
 ```
 
 Tests require GoogleTest discoverable via pkg-config (`brew install googletest`) and ArduinoJson (`~/Documents/Arduino/libraries/ArduinoJson/src`, overridable with `ARDUINO_JSON_INC`).
+
+### Enclosure
+
+The 3D-printed case is designed in the nurb app (project "Bindicator"), through the `nurb` MCP server or by hand. `enclosure/design/` is a copy that `make enclosure` overwrites, so make design changes in nurb, never in that folder. See `enclosure/README.md`.
 
 ### Cloud Function
 

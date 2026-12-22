@@ -1,0 +1,20 @@
+#!/bin/sh
+# ABOUTME: Stops a push when any commit the remote doesn't have yet contains a secret.
+# ABOUTME: Scans with gitleaks; enable with `make hooks`.
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-push: gitleaks is not installed (brew install gitleaks)" >&2
+    exit 1
+fi
+
+remote=$1
+
+# Git sends one line per ref being pushed. An all-zero local commit means the ref is being deleted.
+while read -r _ local_commit _ _; do
+    case $local_commit in
+        *[!0]*) ;;
+        *) continue ;;
+    esac
+    gitleaks git --redact --verbose --no-banner --log-level warn \
+        --log-opts "$local_commit --not --remotes=$remote" . || exit 1
+done

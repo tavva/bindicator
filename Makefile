@@ -70,4 +70,16 @@ sim-clean:
 test:
 	cd tests && ./run_tests.sh
 
-.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test
+# 3D-printed enclosure: copies the design from the open nurb app and rebuilds the print files and pictures
+NURB_PYTHON ?= $(HOME)/Library/Application Support/dev.nurb.desktop/env/bin/python
+BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+
+enclosure:
+	"$(NURB_PYTHON)" enclosure/update_from_nurb.py
+	"$(BLENDER)" -b --python-exit-code 1 -P enclosure/render.py
+
+# Git hooks
+hooks:
+	git config core.hooksPath .githooks
+
+.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test enclosure hooks

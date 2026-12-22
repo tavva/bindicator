@@ -17,11 +17,12 @@
 #include "secrets.h"
 #endif
 
-// Hardware configuration
-#define LED_PIN 48
+// Hardware configuration (Waveshare ESP32-S3-Matrix)
+#define LED_PIN 14
 #define LED_COUNT 64
-#define BUTTON_PIN 0
-#define BRIGHTNESS 50
+#define BUTTON_PIN 2
+// Keep brightness low to prevent overheating (per Waveshare ESP32-S3-Matrix docs)
+#define BRIGHTNESS 20
 
 static bindicator::OAuthCredentials loadCredentials() {
     bindicator::OAuthCredentials creds;

@@ -1,0 +1,18 @@
+# ABOUTME: Secret-scanning rules used by the git hooks in .githooks/.
+# ABOUTME: Adds to gitleaks' standard rules the kinds of secret this repo uses that they miss.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "google-oauth-client-secret"
+description = "Google OAuth client secret, e.g. OAUTH_CLIENT_SECRET in secrets.h"
+regex = '''GOCSPX-[A-Za-z0-9_-]{28}'''
+keywords = ["gocspx-"]
+
+[[rules]]
+id = "authorization-header-token"
+description = "Token in an Authorization header, e.g. in MCP server config"
+regex = '''(?i)authorization["']?\s*[:=,]\s*["']?(?:bearer|basic)\s+([A-Za-z0-9._~+/=-]{20,})'''
+entropy = 3.5
+keywords = ["authorization"]
