@@ -12,13 +12,13 @@ RENDERS = OUT / "renders"
 MM = 0.001
 
 # Must match enclosure.py
-W, H, D = 76.0, 42.0, 36.0
+W, H, D = 76.0, 42.0, 28.0
 BOARD_CX, BOARD_CY = 17.0, H / 2
 BOARD_FRONT = 0.6 + 4.0 + 1.0
 BOARD_BACK = BOARD_FRONT + 1.6
-PITCH_X, PITCH_Y = 2.65, 2.75
+PITCH_X, PITCH_Y = 2.649, 2.757
 BUTTON_CX, BUTTON_CY = -18.0, H / 2
-BUTTON_PANEL = 1.6
+WALL = 2.4
 
 
 def to_blender(x, y, z):
@@ -96,16 +96,15 @@ def cyl_z(name, mat, r, x, y, z0, z1, vertices=96):
 
 
 def button(mats, include_body=False):
-    # Front bezel & plunger cap protruding forward (-Z) from the front face (Z=0)
-    cyl_z("bezel", mats["black"], 9.5, BUTTON_CX, BUTTON_CY, -1.2, 0.0)
-    cyl_z("cap", mats["black_matte"], 7.0, BUTTON_CX, BUTTON_CY, -4.0, -1.2)
+    # Head and raised cap in front of the front face (Z=0)
+    cyl_z("button_head", mats["metal"], 7.0, BUTTON_CX, BUTTON_CY, -2.9, 0.0)
+    cyl_z("button_cap", mats["metal"], 4.6, BUTTON_CX, BUTTON_CY, -4.4, -2.9)
     if include_body:
-        # Stand-in for a Ø20 x 25 mm switch body + 4 mm solder lugs behind the 1.6 mm panel
-        cyl_z("switch_body", mats["grey"], 10.0, BUTTON_CX, BUTTON_CY, BUTTON_PANEL, BUTTON_PANEL + 25.0)
-        block("lug_1", mats["metal"], BUTTON_CX - 3.5, BUTTON_CX - 2.5, BUTTON_CY - 2.0, BUTTON_CY + 2.0,
-              BUTTON_PANEL + 25.0, BUTTON_PANEL + 29.5)
-        block("lug_2", mats["metal"], BUTTON_CX + 2.5, BUTTON_CX + 3.5, BUTTON_CY - 2.0, BUTTON_CY + 2.0,
-              BUTTON_PANEL + 25.0, BUTTON_PANEL + 29.5)
+        # Threaded body (15 mm), nut behind the front wall, and pins (to 18 mm)
+        cyl_z("button_body", mats["metal"], 6.0, BUTTON_CX, BUTTON_CY, 0.0, 15.0)
+        cyl_z("button_nut", mats["metal"], 8.1, BUTTON_CX, BUTTON_CY, WALL, WALL + 2.5, vertices=6)
+        for x in (BUTTON_CX - 3.65, BUTTON_CX + 3.65):
+            block("button_pin", mats["metal"], x - 0.25, x + 0.25, BUTTON_CY - 1.0, BUTTON_CY + 1.0, 15.0, 18.0)
 
 
 def board_and_cable(mats, include_pcb=True):
@@ -214,9 +213,6 @@ def mats():
         "shell": material("shell", (0.92, 0.91, 0.88), rough=0.52),
         "plate": material("plate", (0.86, 0.85, 0.82), rough=0.55),
         "clip": material("clip", (0.20, 0.48, 0.72), rough=0.45),
-        "black": material("black", (0.02, 0.02, 0.02), rough=0.3),
-        "black_matte": material("black_matte", (0.03, 0.03, 0.03), rough=0.6),
-        "grey": material("grey", (0.5, 0.5, 0.52), rough=0.35),
         "metal": material("metal", (0.72, 0.72, 0.74), rough=0.25),
         "pcb": material("pcb", (0.02, 0.03, 0.05), rough=0.4),
         "cable": material("cable", (0.14, 0.14, 0.15), rough=0.5),

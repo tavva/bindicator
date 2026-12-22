@@ -1,7 +1,7 @@
-# ABOUTME: Parametric 3D-printable wall-mounted enclosure for the Bindicator (Waveshare ESP32-S3-Matrix + 16mm push button).
+# ABOUTME: Parametric 3D-printable wall-mounted enclosure for the Bindicator (Waveshare ESP32-S3-Matrix + 12mm push button).
 # ABOUTME: Builds the body, slide-on wall plate, light guide, PCB spring clip, and two fit tests; exports STL and STEP into out/.
 """
-Landscape wall-mounted enclosure: 8x8 LED matrix on the left, 16 mm push button on the right,
+Landscape wall-mounted enclosure: 8x8 LED matrix on the left, 12 mm push button on the right,
 straight USB-C cable plugging cleanly into the bottom edge under the display, and a recessed
 slide-on wall plate that accepts either 3M Command strips or two countersunk screws.
 
@@ -23,7 +23,7 @@ from build123d import (
 OUT = Path(__file__).parent / "out"
 
 # --- Overall shape (landscape wall plate) ----------------------------------
-W, H, D = 76.0, 42.0, 36.0      # outer width, height, depth (wall to front face)
+W, H, D = 76.0, 42.0, 28.0      # outer width, height, depth (wall to front face)
 CORNER_R = 6.0                  # front corner radius (leaves 30 mm straight vertical walls for mount tabs)
 EDGE_CHAMFER = 1.0              # 45-degree chamfer on the front face outline
 WALL = 2.4                      # outer shell wall thickness
@@ -40,8 +40,7 @@ WINDOW_X, WINDOW_Y = 21.6, 22.4 # open front window over the 8x8 LED grid (clear
 WINDOW_R = 1.0                  # subtle corner radius on the display window opening
 GRID_DEPTH = 3.6                # black light guide cell depth (keeps BOARD_FRONT = 5.6 mm)
 LED_GAP = 1.0                   # board front face sits this far behind the grid cells
-PITCH_X, PITCH_Y = 2.65, 2.75   # LED pitch estimated from Waveshare's drawing: measure your board
-LED_OFFSET_X, LED_OFFSET_Y = 0.0, 0.0  # offset of LED grid centre from PCB centre if non-zero
+PITCH_X, PITCH_Y = 2.649, 2.757 # LED pitch from Waveshare's 3D model (LED grid is centred on the PCB)
 GRID_WALL = 0.6                 # 0.6 mm works with PrusaSlicer Arachne; bump to 0.8 mm for 2 perimeters
 GUIDE_FIT = 0.15                # clearance per side around the light guide in its pocket
 SEAT_OPEN_X, SEAT_OPEN_Y = 22.0, 22.4   # opening in the guide seat (clears LEDs)
@@ -67,19 +66,17 @@ CLIP_POST_Z = BOARD_BACK + 4.0          # top of the two side catch posts
 CLIP_BARB_Z = BOARD_BACK + 2.4          # underside of the catch barbs where the flat clip latches
 CLIP_BARB_OUT = 0.9                     # outward barb protrusion (45-deg ramp underneath)
 
-# --- Push button (16 mm push-fit, front face right side) -------------------
+# --- Push button (12 mm threaded with nut, front face right side) ----------
 BUTTON_CX = -18.0               # button centre (right side when viewed from front)
 BUTTON_CY = H / 2               # vertically aligned with the display
-BUTTON_HOLE = 16.2              # printed flat on the bed: perfect circle, no teardrop needed
-BUTTON_PANEL = 1.6              # front wall thinned to 1.6 mm around the hole for spring clips
-BUTTON_RECESS_D = 24.0          # inner recess diameter (steps outward in +Z -> zero overhang)
+BUTTON_HOLE = 12.4              # 12 mm mounting hole + 0.4 mm, as printed holes come out small
 
 # --- Recessed slide-on wall plate (Command strips or 2x countersunk screws)
-WP_T = 3.0                      # wall plate thickness (leaves 31.4 mm behind the 1.6 mm button panel)
-WP_Z0 = D - WP_T                # inner face of wall plate (Z=33.0..36.0)
+WP_T = 3.0                      # wall plate thickness (leaves 7 mm behind the button's 18 mm body and pins)
+WP_Z0 = D - WP_T                # inner face of wall plate (Z=25.0..28.0)
 WP_CLEAR_Z = 0.35               # Z sliding clearance in body side slots
-WP_RIB_Z1 = WP_Z0 - WP_CLEAR_Z  # back face of body retaining ribs (32.65)
-WP_RIB_Z0 = WP_RIB_Z1 - 2.6     # front face of body retaining ribs (30.05)
+WP_RIB_Z1 = WP_Z0 - WP_CLEAR_Z  # back face of body retaining ribs (24.65)
+WP_RIB_Z0 = WP_RIB_Z1 - 2.6     # front face of body retaining ribs (22.05)
 WP_TAB_DEPTH = 3.0              # tab engagement depth in X per side
 WP_FIT_X = 0.25                 # lateral sliding clearance per side
 WP_W_INNER = W - 2 * WALL - 2 * WP_TAB_DEPTH - 2 * WP_FIT_X   # main plate width between ribs
@@ -93,7 +90,7 @@ SCREW_HOLE_D = 3.8              # clears M3.5 / #6 wall screws
 SCREW_CSK_D = 7.4               # 90-degree countersink diameter (flush inside 3.0 mm plate)
 
 # --- Top-rear passive convection vents (hidden against the wall) -----------
-VENT_Z0 = 30.0                  # open U-notches from Z=30 to Z=D along top wall above the PCB
+VENT_Z0 = D - 6.0               # open U-notches from here to Z=D along top wall above the PCB
 VENT_W = 4.5
 VENT_XS = (BOARD_CX - 7.0, BOARD_CX, BOARD_CX + 7.0)
 
@@ -121,8 +118,8 @@ def light_guide():
     cell_x, cell_y = PITCH_X - GRID_WALL, PITCH_Y - GRID_WALL
     for i in range(8):
         for j in range(8):
-            cx = BOARD_CX + LED_OFFSET_X + (i - 3.5) * PITCH_X
-            cy = BOARD_CY + LED_OFFSET_Y + (j - 3.5) * PITCH_Y
+            cx = BOARD_CX + (i - 3.5) * PITCH_X
+            cy = BOARD_CY + (j - 3.5) * PITCH_Y
             block -= box(cx - cell_x / 2, cx + cell_x / 2, cy - cell_y / 2, cy + cell_y / 2,
                          GRID_FRONT - 0.1, GRID_BACK + 0.1)
 
@@ -296,11 +293,8 @@ def wall_mount_ribs():
 
 
 def button_hole():
-    """Circular 16.2 mm front-panel hole + Ø24 mm inner recess thinning the panel to 1.6 mm.
-    Prints flat on the build plate: smaller hole at Z=0, wider recess at Z=1.6..2.4 -> zero overhangs."""
-    hole = Pos(BUTTON_CX, BUTTON_CY, 0) * Cylinder(BUTTON_HOLE / 2, WALL + 4.0)
-    recess = Pos(BUTTON_CX, BUTTON_CY, BUTTON_PANEL + 5.0) * Cylinder(BUTTON_RECESS_D / 2, 10.0)
-    return hole + recess
+    """Hole through the front wall for the threaded button, which its own nut clamps from behind."""
+    return Pos(BUTTON_CX, BUTTON_CY, 0) * Cylinder(BUTTON_HOLE / 2, WALL + 4.0)
 
 
 def body():
@@ -318,7 +312,7 @@ def body():
     shell += board_cradle()
     shell += wall_mount_ribs()
 
-    # Front-face button cutout & thinning recess.
+    # Front-face button hole.
     shell -= button_hole()
 
     # Bottom USB-C plug cutout (open to the back edge Z=D -> zero overhangs, doubles as cool-air intake).
