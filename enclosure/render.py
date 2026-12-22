@@ -1,5 +1,6 @@
 # ABOUTME: Blender script that renders preview images of the wall-mounted enclosure from the exported STLs.
-# ABOUTME: Run: /Applications/Blender.app/Contents/MacOS/Blender -b -P render.py  (writes PNGs into out/renders/).
+# ABOUTME: Run by `make enclosure`, after update_from_nurb.py; writes PNGs into out/renders/.
+import json
 import math
 from pathlib import Path
 
@@ -8,21 +9,21 @@ from mathutils import Vector
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
+ASSEMBLED = OUT / "assembled"
 RENDERS = OUT / "renders"
 MM = 0.001
 
-# Must match enclosure.py
-W, H, D = 76.0, 42.0, 28.0
-BOARD_CX, BOARD_CY = 17.0, H / 2
-BOARD_FRONT = 0.6 + 4.0 + 1.0
-BOARD_BACK = BOARD_FRONT + 1.6
-PITCH_X, PITCH_Y = 2.649, 2.757
-BUTTON_CX, BUTTON_CY = -18.0, H / 2
-WALL = 2.4
+# Sizes written by update_from_nurb.py, in case coordinates: front face Z=0, wall at Z=D, +X left seen from the front
+SIZES = json.loads((ASSEMBLED / "sizes.json").read_text())
+W, H, D, WALL = (SIZES[name] for name in ("W", "H", "D", "WALL"))
+BOARD_CX, BOARD_CY = SIZES["BOARD_CX"], SIZES["BOARD_CY"]
+BOARD_FRONT, BOARD_BACK = SIZES["BOARD_FRONT"], SIZES["BOARD_BACK"]
+PITCH_X, PITCH_Y = SIZES["PITCH_X"], SIZES["PITCH_Y"]
+BUTTON_CX, BUTTON_CY = SIZES["BUTTON_CX"], H / 2
 
 
 def to_blender(x, y, z):
-    """Proper right-handed rotation (det=+1) from body STL coords (front Z=0, +Y up, +X left when viewed from front)
+    """Proper right-handed rotation (det=+1) from case coords (front Z=0, +Y up, +X left when viewed from front)
     to Blender world coords (+Z up, front facing -Y, wall at +Y=D, left=-X_blender, right=+X_blender)."""
     return Vector((-x * MM, z * MM, y * MM))
 
@@ -58,13 +59,12 @@ def material(name, colour, rough=0.45, emission=None, strength=0.0):
 
 
 def import_stl(name, mat, offset=(0, 0, 0)):
-    bpy.ops.wm.stl_import(filepath=str(OUT / f"{name}.stl"))
+    bpy.ops.wm.stl_import(filepath=str(ASSEMBLED / f"{name}.stl"))
     ob = bpy.context.selected_objects[0]
     ob.name = name
-    # Pure rigid rotation (no negative scale): RotX(+90) then RotZ(180) maps (x, y, z) -> (-x, z, y).
+    # The assembled parts already stand upright facing -Y, as to_blender() places everything else.
     ob.scale = (MM, MM, MM)
-    ob.rotation_euler = (math.radians(90), 0, math.radians(180))
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     ob.location = to_blender(*offset)
     ob.data.materials.append(mat)
     bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
@@ -230,9 +230,9 @@ def render(scene, name):
 def shot_hero():
     scene = reset()
     m = mats()
-    import_stl("body", m["shell"])
-    import_stl("light_guide_assembled", m["guide"])
-    import_stl("wall_plate_assembled", m["plate"])
+    import_stl("bindicator_case", m["shell"])
+    import_stl("light_guide", m["guide"])
+    import_stl("wall_plate", m["plate"])
     button(m, include_body=False)
     board_and_cable(m, include_pcb=True)
     pixels(m)
@@ -244,8 +244,8 @@ def shot_hero():
 def shot_back():
     scene = reset()
     m = mats()
-    import_stl("body", m["shell"])
-    import_stl("wall_plate_assembled", m["plate"])
+    import_stl("bindicator_case", m["shell"])
+    import_stl("wall_plate", m["plate"])
     button(m, include_body=False)
     lights(scene, with_wall=False)
     camera(scene, (0.16, 0.26, 0.11), (0, 0.025, 0.021), lens=70)
@@ -255,9 +255,9 @@ def shot_back():
 def shot_section():
     scene = reset()
     m = mats()
-    body = import_stl("body", m["shell"])
-    plate = import_stl("wall_plate_assembled", m["plate"])
-    guide = import_stl("light_guide_assembled", m["guide"])
+    body = import_stl("bindicator_case", m["shell"])
+    plate = import_stl("wall_plate", m["plate"])
+    guide = import_stl("light_guide", m["guide"])
     for ob in (body, plate, guide):
         cut_top_half(ob)
     button(m, include_body=True)
@@ -270,10 +270,10 @@ def shot_section():
 def shot_exploded():
     scene = reset()
     m = mats()
-    import_stl("body", m["shell"])
-    import_stl("light_guide_assembled", m["guide"], offset=(0, 0, 42))
-    import_stl("pcb_clip_assembled", m["clip"], offset=(0, 0, 56))
-    import_stl("wall_plate_assembled", m["plate"], offset=(0, 0, 52))
+    import_stl("bindicator_case", m["shell"])
+    import_stl("light_guide", m["guide"], offset=(0, 0, 42))
+    import_stl("board_clip", m["clip"], offset=(0, 0, 56))
+    import_stl("wall_plate", m["plate"], offset=(0, 0, 52))
     button(m, include_body=False)
     lights(scene, with_wall=False)
     camera(scene, (-0.28, 0.30, 0.18), (0, 0.048, 0.021), lens=58)
@@ -283,8 +283,8 @@ def shot_exploded():
 def shot_inside():
     scene = reset()
     m = mats()
-    import_stl("body", m["shell"])
-    import_stl("pcb_clip_assembled", m["clip"])
+    import_stl("bindicator_case", m["shell"])
+    import_stl("board_clip", m["clip"])
     lights(scene, with_wall=False)
     camera(scene, (0.04, 0.25, 0.09), (0, 0.010, 0.022), lens=70)
     render(scene, "inside")

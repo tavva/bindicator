@@ -1,0 +1,25 @@
+[button_depth_behind_panel]
+value = 18.0
+unit = "mm"
+how = "Measured by Ben on the actual button, about 18 mm including the metal pins (body alone about 15 mm)"
+
+[button_mounting_hole]
+value = 12.0
+unit = "mm"
+how = "RUNCCI-YUN listing text supplied by Ben: mounting hole 12 mm, head diameter 14 mm, 2 solder pins, momentary"
+
+[button_nut_corners]
+value = 16.17
+unit = "mm"
+how = "DAIER GQ12H-10M drawing (same type of button, different brand), nut across corners; 14 across flats. Not confirmed for RUNCCI-YUN"
+provisional = true
+
+[led_pitch_x]
+value = 2.649
+unit = "mm"
+how = "Waveshare's own 3D model of the ESP32-S3-Matrix (esp32-s3-matrix.stp), LED centres across the display"
+
+[led_pitch_y]
+value = 2.757
+unit = "mm"
+how = "Waveshare's own 3D model of the ESP32-S3-Matrix (esp32-s3-matrix.stp), LED centres up the display"
