@@ -1,78 +1,106 @@
-# ABOUTME: Parametric 3D-printable enclosure for the Bindicator (Waveshare ESP32-S3-Matrix + 16mm push button).
-# ABOUTME: Builds the body, back cover and two fit-test pieces, and exports them as STL and STEP into out/.
+# ABOUTME: Parametric 3D-printable wall-mounted enclosure for the Bindicator (Waveshare ESP32-S3-Matrix + 16mm push button).
+# ABOUTME: Builds the body, slide-on wall plate, light guide, PCB spring clip, and two fit tests; exports STL and STEP into out/.
 """
-Coordinates are the body's print orientation: X = width, Y = height when in use
-(Y=0 is the bottom the device stands on), Z = depth from the front face (Z=0).
-The body prints front face down; the back cover prints outer face down.
+Landscape wall-mounted enclosure: 8x8 LED matrix on the left, 16 mm push button on the right,
+straight USB-C cable plugging cleanly into the bottom edge under the display, and a recessed
+slide-on wall plate that accepts either 3M Command strips or two countersunk screws.
+
+Coordinates are the body's print orientation (right-handed):
+  X = width; when viewed from the front with +Y up, +X is LEFT (display) and -X is RIGHT (button)
+  Y = height in use (Y=0 is the bottom edge where the USB-C cable enters)
+  Z = depth from the front face (Z=0 is the front face on the build plate; Z=D is the wall face)
+
+All parts print with zero supports and no screws required for enclosure assembly.
 All sizes in mm.
 """
 from pathlib import Path
 
 from build123d import (
-    Align, Box, Cylinder, Polygon, Pos, RectangleRounded, Rot, extrude, chamfer,
-    Plane, Axis, export_stl, export_step, Compound,
+    Axis, Box, Compound, Cone, Cylinder, Plane, Polygon, Pos, RectangleRounded, Rot,
+    chamfer, export_step, export_stl, extrude,
 )
 
 OUT = Path(__file__).parent / "out"
 
-# --- Overall shape ---------------------------------------------------------
-# Height is set for a right-angle ("up/down angle") USB-C cable whose cable leaves towards the back.
-# A straight USB-C plug (30-35mm with strain relief) needs about H = 78.
-W, H, D = 44.0, 52.0, 42.0      # outer width, height, depth
-CORNER_R = 8.0                  # radius of the rounded corners seen from the front
-EDGE_CHAMFER = 1.0              # chamfer on the front and back outline edges
-WALL = 2.4
-COVER_T = 2.4                   # back cover plate thickness
-BODY_D = D - COVER_T
+# --- Overall shape (landscape wall plate) ----------------------------------
+W, H, D = 76.0, 42.0, 36.0      # outer width, height, depth (wall to front face)
+CORNER_R = 6.0                  # front corner radius (leaves 30 mm straight vertical walls for mount tabs)
+EDGE_CHAMFER = 1.0              # 45-degree chamfer on the front face outline
+WALL = 2.4                      # outer shell wall thickness
 
 # --- Display board (Waveshare ESP32-S3-Matrix, 25 x 25 mm) -----------------
+# Viewed from the front: +X is left, -X is right.
 BOARD = 25.0
 BOARD_T = 1.6
-BOARD_FIT = 0.2                 # clearance around the board edge
-BOARD_TOP_Y = H - WALL - 2.1    # top edge of the board, in use (leaves room for the top clip to flex)
-BOARD_CY = BOARD_TOP_Y - BOARD / 2
-SKIN = 0.6                      # front skin over the LEDs; light shines through it
-GRID_DEPTH = 4.0                # light guide depth (skin to just above the LEDs)
-LED_GAP = 1.0                   # board front face sits this far behind the guide
-PITCH_X, PITCH_Y = 2.65, 2.75   # LED pitch, estimated from Waveshare's drawing: measure your board
-GRID_WALL = 0.6
-GUIDE_FIT = 0.1                 # clearance around the light guide insert in its pocket
-SEAT_OPEN_X, SEAT_OPEN_Y = 22.0, 22.4   # opening in the seat the board rests on (clears the LEDs)
-USB_W = 10.0                    # USB-C receptacle clearance on the board's lower edge
+BOARD_FIT = 0.25                # clearance around the PCB edge (absorbs PCB & FDM tolerance)
+BOARD_CX = 17.0                 # display centre (left side when viewed from front)
+BOARD_CY = H / 2                # vertically centred on the front face
+BEZEL_T = 1.0                   # front bezel rim thickness (retains the light guide from behind)
+WINDOW_X, WINDOW_Y = 21.6, 22.4 # open front window over the 8x8 LED grid (clears all 64 cells)
+WINDOW_R = 1.0                  # subtle corner radius on the display window opening
+GRID_DEPTH = 3.6                # black light guide cell depth (keeps BOARD_FRONT = 5.6 mm)
+LED_GAP = 1.0                   # board front face sits this far behind the grid cells
+PITCH_X, PITCH_Y = 2.65, 2.75   # LED pitch estimated from Waveshare's drawing: measure your board
+LED_OFFSET_X, LED_OFFSET_Y = 0.0, 0.0  # offset of LED grid centre from PCB centre if non-zero
+GRID_WALL = 0.6                 # 0.6 mm works with PrusaSlicer Arachne; bump to 0.8 mm for 2 perimeters
+GUIDE_FIT = 0.15                # clearance per side around the light guide in its pocket
+SEAT_OPEN_X, SEAT_OPEN_Y = 22.0, 22.4   # opening in the guide seat (clears LEDs)
+USB_SEAT_W = 10.0               # clearance notch in the guide seat for USB-C shield legs
 
-GRID_FRONT = SKIN
-GRID_BACK = SKIN + GRID_DEPTH
+GRID_FRONT = BEZEL_T
+GRID_BACK = BEZEL_T + GRID_DEPTH
 BOARD_FRONT = GRID_BACK + LED_GAP
 BOARD_BACK = BOARD_FRONT + BOARD_T
 
-# --- Board retaining clips -------------------------------------------------
-CLIP_T = 1.0
-CLIP_HOOK = 0.4                 # how far the hook reaches over the board's back face
-CLIP_HOOK_H = 1.0
+# --- Bottom USB-C plug cutout (straight cable drops down along the wall) ---
+USB_SLOT_W = 14.5               # fits standard straight USB-C plug overmoulds (11-13.5 mm wide)
+USB_SLOT_Z0 = 5.0               # starts ahead of the PCB front so plug body clears easily; open to Z=D
 
-# --- Push button (16mm push-fit, mounted in the top wall) ------------------
-BUTTON_HOLE = 16.2
-BUTTON_Z = 22.0                 # depth position of the button centre
-BUTTON_PANEL = 1.6              # top wall is thinned to this around the hole for the spring clips
-BUTTON_RECESS_D = 24.0
-BUTTON_TIP_R = 9.0              # teardrop tip for printing the hole sideways; hidden under the bezel
+# --- PCB retention (bottom corner pockets + flat-printed top spring clip) --
+LOC_T = 1.4                     # corner locator wall thickness
+LOC_LEG = 3.0                   # corner locator arm length (leaves 19.5 mm clear for USB-C at bottom)
+BOT_LIP_OVER = 0.7              # rigid bottom corner overhang (captures tilted-in PCB, zero flex)
+BOT_LIP_GAP = 0.35              # Z clearance behind PCB in bottom corner pockets
+CLIP_Y0 = BOARD_CY + BOARD / 2 - 2.0    # Y band along the top rim of the PCB (31.5..33.6, clears top locators)
+CLIP_W = 2.1                            # clip width in Y (extrusion thickness when printed flat)
+CLIP_POST_Z = BOARD_BACK + 4.0          # top of the two side catch posts
+CLIP_BARB_Z = BOARD_BACK + 2.4          # underside of the catch barbs where the flat clip latches
+CLIP_BARB_OUT = 0.9                     # outward barb protrusion (45-deg ramp underneath)
 
-# --- Back cover snap fit ---------------------------------------------------
-LIP_DEPTH = 7.0
-LIP_T = 1.6
-LIP_FIT = 0.15
-SNAP_FROM_BACK = 4.0            # depth of the snap ridge/groove from the body's back opening
-GROOVE_DEPTH, GROOVE_H = 0.5, 1.2
-RIDGE_OUT, RIDGE_H = 0.45, 1.0
+# --- Push button (16 mm push-fit, front face right side) -------------------
+BUTTON_CX = -18.0               # button centre (right side when viewed from front)
+BUTTON_CY = H / 2               # vertically aligned with the display
+BUTTON_HOLE = 16.2              # printed flat on the bed: perfect circle, no teardrop needed
+BUTTON_PANEL = 1.6              # front wall thinned to 1.6 mm around the hole for spring clips
+BUTTON_RECESS_D = 24.0          # inner recess diameter (steps outward in +Z -> zero overhang)
 
-# --- Cable exit ------------------------------------------------------------
-CABLE_W = 6.0                   # slot in the back cover, open at the bottom so the cable slides in
-CABLE_TOP_Y = 16.0
+# --- Recessed slide-on wall plate (Command strips or 2x countersunk screws)
+WP_T = 3.0                      # wall plate thickness (leaves 31.4 mm behind the 1.6 mm button panel)
+WP_Z0 = D - WP_T                # inner face of wall plate (Z=33.0..36.0)
+WP_CLEAR_Z = 0.35               # Z sliding clearance in body side slots
+WP_RIB_Z1 = WP_Z0 - WP_CLEAR_Z  # back face of body retaining ribs (32.65)
+WP_RIB_Z0 = WP_RIB_Z1 - 2.6     # front face of body retaining ribs (30.05)
+WP_TAB_DEPTH = 3.0              # tab engagement depth in X per side
+WP_FIT_X = 0.25                 # lateral sliding clearance per side
+WP_W_INNER = W - 2 * WALL - 2 * WP_TAB_DEPTH - 2 * WP_FIT_X   # main plate width between ribs
+WP_Y0, WP_Y1 = 12.5, 31.5       # 19 mm tall: fits a 16 mm 3M Medium Command strip horizontally
+SLIDE_TRAVEL = 6.5              # body lifts 6.5 mm to mount/remove
+TAB_H = 5.5                     # height of each bayonet tab
+TAB_LOW_Y0 = 13.0               # seated Y range of lower tab: 13.0..18.5 (insert: 6.5..12.0)
+TAB_HIGH_Y0 = 26.0              # seated Y range of upper tab: 26.0..31.5 (insert: 19.5..25.0)
+SCREW_DX = 18.0                 # horizontal half-spacing of screw holes (36 mm centre-to-centre)
+SCREW_HOLE_D = 3.8              # clears M3.5 / #6 wall screws
+SCREW_CSK_D = 7.4               # 90-degree countersink diameter (flush inside 3.0 mm plate)
+
+# --- Top-rear passive convection vents (hidden against the wall) -----------
+VENT_Z0 = 30.0                  # open U-notches from Z=30 to Z=D along top wall above the PCB
+VENT_W = 4.5
+VENT_XS = (BOARD_CX - 7.0, BOARD_CX, BOARD_CX + 7.0)
 
 
-def rounded_prism(w, h, r, z0, z1, cy=H / 2):
-    """Rounded rectangle centred on (0, cy) in XY, extruded from z0 to z1."""
-    return Pos(0, cy, z0) * extrude(RectangleRounded(w, h, r), z1 - z0)
+def rounded_prism(w, h, r, z0, z1, cx=0.0, cy=H / 2):
+    """Rounded rectangle centred on (cx, cy) in XY, extruded from z0 to z1."""
+    return Pos(cx, cy, z0) * extrude(RectangleRounded(w, h, r), z1 - z0)
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -84,139 +112,285 @@ def cavity_outline(grow=0.0):
 
 
 def light_guide():
-    """Separate insert, printed in black: one cell per LED so each pixel stays crisp behind the skin,
-    plus the seat the board rests on. Drops into the pocket behind the skin; the board holds it in."""
+    """Black 8x8 pixel grid + PCB seat. Drops into the front pocket behind the 0.6 mm white skin."""
     half = BOARD / 2 + BOARD_FIT - GUIDE_FIT
-    block = box(-half, half, BOARD_CY - half, BOARD_CY + half, GRID_FRONT, GRID_BACK)
+    block = box(BOARD_CX - half, BOARD_CX + half, BOARD_CY - half, BOARD_CY + half, GRID_FRONT, GRID_BACK)
+    # Small chamfer on the front perimeter edge defeats first-layer elephant's foot so it drops right in.
+    block = chamfer(block.edges().group_by(Axis.Z)[0], 0.3)
+
     cell_x, cell_y = PITCH_X - GRID_WALL, PITCH_Y - GRID_WALL
     for i in range(8):
         for j in range(8):
-            cx = (i - 3.5) * PITCH_X
-            cy = BOARD_CY + (j - 3.5) * PITCH_Y
+            cx = BOARD_CX + LED_OFFSET_X + (i - 3.5) * PITCH_X
+            cy = BOARD_CY + LED_OFFSET_Y + (j - 3.5) * PITCH_Y
             block -= box(cx - cell_x / 2, cx + cell_x / 2, cy - cell_y / 2, cy + cell_y / 2,
                          GRID_FRONT - 0.1, GRID_BACK + 0.1)
-    seat = box(-half, half, BOARD_CY - half, BOARD_CY + half, GRID_BACK, BOARD_FRONT)
-    seat -= box(-SEAT_OPEN_X / 2, SEAT_OPEN_X / 2, BOARD_CY - SEAT_OPEN_Y / 2,
-                BOARD_CY + SEAT_OPEN_Y / 2, GRID_BACK - 0.1, BOARD_FRONT + 0.1)
-    seat -= box(-USB_W / 2, USB_W / 2, BOARD_CY - half - 1, BOARD_CY - half + 1.5,
+
+    seat = box(BOARD_CX - half, BOARD_CX + half, BOARD_CY - half, BOARD_CY + half, GRID_BACK, BOARD_FRONT)
+    seat -= box(BOARD_CX - SEAT_OPEN_X / 2, BOARD_CX + SEAT_OPEN_X / 2,
+                BOARD_CY - SEAT_OPEN_Y / 2, BOARD_CY + SEAT_OPEN_Y / 2,
+                GRID_BACK - 0.1, BOARD_FRONT + 0.1)
+    # Relief notch at the bottom of the seat for through-hole USB-C shield legs on the front of the PCB.
+    seat -= box(BOARD_CX - USB_SEAT_W / 2, BOARD_CX + USB_SEAT_W / 2,
+                BOARD_CY - half - 1.0, BOARD_CY - half + 1.5,
                 GRID_BACK - 0.1, BOARD_FRONT + 0.1)
     return block + seat
 
 
-def corner_locators():
-    """L-shaped posts at the board corners that keep it square in the pocket."""
+def board_cradle():
+    """Corner locators, rigid bottom corner lips, and upper side posts with 45-deg barbs for pcb_clip."""
     half = BOARD / 2 + BOARD_FIT
-    leg, t = 4.0, 1.2
     parts = []
+
+    # 1. Four L-shaped corner locators keeping the PCB square in XY.
+    loc_z1 = BOARD_BACK + 1.2
     for sx in (-1, 1):
         for sy in (-1, 1):
-            x_in, y_in = sx * half, BOARD_CY + sy * half
-            x_out, y_out = sx * (half + t), BOARD_CY + sy * (half + t)
-            along_x = box(min(x_in - sx * leg, x_out), max(x_in - sx * leg, x_out),
-                          min(y_in, y_out), max(y_in, y_out), WALL, BOARD_BACK)
+            x_in = BOARD_CX + sx * half
+            y_in = BOARD_CY + sy * half
+            x_out = BOARD_CX + sx * (half + LOC_T)
+            y_out = BOARD_CY + sy * (half + LOC_T)
+            along_x = box(min(x_in - sx * LOC_LEG, x_out), max(x_in - sx * LOC_LEG, x_out),
+                          min(y_in, y_out), max(y_in, y_out), WALL, loc_z1)
             along_y = box(min(x_in, x_out), max(x_in, x_out),
-                          min(y_in - sy * leg, y_out), max(y_in - sy * leg, y_out), WALL, BOARD_BACK)
+                          min(y_in - sy * LOC_LEG, y_out), max(y_in - sy * LOC_LEG, y_out), WALL, loc_z1)
             parts += [along_x, along_y]
+
+    # 2. Two rigid bottom corner pockets (45-deg chamfered undersides, zero flex needed: tilt PCB in).
+    lip_z0 = BOARD_BACK + BOT_LIP_GAP
+    lip_z1 = lip_z0 + 1.2
+    y_bot = BOARD_CY - half
+    for sx in (-1, 1):
+        # 2.5 mm wide along X at each bottom corner, leaving >19 mm completely clear for the USB-C plug.
+        x_a = BOARD_CX + sx * (half - 2.5)
+        x_b = BOARD_CX + sx * (half + LOC_T)
+        profile = Polygon(
+            (y_bot - LOC_T, lip_z0),
+            (y_bot, lip_z0),
+            (y_bot + BOT_LIP_OVER, lip_z0 + BOT_LIP_OVER),
+            (y_bot + BOT_LIP_OVER, lip_z1),
+            (y_bot - LOC_T, lip_z1),
+            align=None,
+        )
+        x0, x1 = min(x_a, x_b), max(x_a, x_b)
+        lip = Pos(x0, 0, 0) * extrude(Plane.YZ * profile, x1 - x0)
+        parts.append(lip)
+
+    # 3. Two sturdy side catch posts near the top of the PCB with outward 45-deg barbs for pcb_clip.
+    post_t = 2.0
+    post_y0 = CLIP_Y0 - 0.5
+    post_y1 = CLIP_Y0 + CLIP_W + 0.5
+    for sx in (-1, 1):
+        x_in = BOARD_CX + sx * half
+        x_out = BOARD_CX + sx * (half + post_t)
+        x_barb = BOARD_CX + sx * (half + post_t + CLIP_BARB_OUT)
+        # Main vertical post from front wall up to CLIP_POST_Z
+        parts.append(box(min(x_in, x_out), max(x_in, x_out), post_y0, post_y1, WALL, CLIP_POST_Z))
+        # Outward barb with 45-deg underside ramp (zero overhang)
+        if sx > 0:
+            pts = [
+                (x_out, CLIP_BARB_Z - CLIP_BARB_OUT),
+                (x_barb, CLIP_BARB_Z),
+                (x_barb, CLIP_POST_Z),
+                (x_out, CLIP_POST_Z),
+            ]
+        else:
+            pts = [
+                (x_out, CLIP_BARB_Z - CLIP_BARB_OUT),
+                (x_out, CLIP_POST_Z),
+                (x_barb, CLIP_POST_Z),
+                (x_barb, CLIP_BARB_Z),
+            ]
+        barb = Pos(0, (post_y0 + post_y1) / 2, 0) * extrude(
+            Plane.XZ * Polygon(*pts, align=None), (post_y1 - post_y0) / 2, both=True
+        )
+        parts.append(barb)
+
     out = parts[0]
     for p in parts[1:]:
         out += p
     return out
 
 
-def clip(x_centre, width, edge_y, direction):
-    """Springy finger beside the board edge with a hook over the board's back face.
-    direction is +1 for the top edge, -1 for the bottom edge."""
-    inner = edge_y + direction * BOARD_FIT
-    outer = inner + direction * CLIP_T
-    x0, x1 = x_centre - width / 2, x_centre + width / 2
-    finger = box(x0, x1, min(inner, outer), max(inner, outer), WALL, BOARD_BACK + 0.1 + CLIP_HOOK_H)
-    hook_y0 = inner - direction * CLIP_HOOK
-    hook = box(x0, x1, min(hook_y0, outer), max(hook_y0, outer),
-               BOARD_BACK + 0.1, BOARD_BACK + 0.1 + CLIP_HOOK_H)
-    # Lead-in: slope the hook's back face so the board pushes the finger aside on the way in.
-    lead = Pos(0, hook_y0, BOARD_BACK + 0.1 + CLIP_HOOK_H) * Rot(-direction * 45, 0, 0) * \
-        Box(width + 1, CLIP_HOOK * 2.2, CLIP_HOOK * 2.2)
-    lead = Pos((x0 + x1) / 2, 0, 0) * lead
-    return finger + hook - lead
+def pcb_clip():
+    """Flat-printed C-shaped spring clip that snaps over the two upper catch posts and gently preloads
+    the top corners of the PCB against the light guide. Flexes along XY extrusion lines."""
+    half = BOARD / 2 + BOARD_FIT
+    post_out = half + 2.0               # outer face of the catch post (14.75 from BOARD_CX)
+    hook_in = post_out + 0.2            # 0.2 mm clearance past post outer face
+    barb_tip = post_out + CLIP_BARB_OUT + 0.2
+    arm_t = 1.4                         # spring arm thickness
+    arm_out = barb_tip + arm_t          # outer X of clip arms (~17.25 from BOARD_CX -> 34.5 total)
+    beam_t = 1.4                        # back bridge thickness
+    z_top = CLIP_POST_Z + 0.4           # inner face of back bridge (sits 0.4 mm clear of post tops)
+    z_back = z_top + beam_t             # backmost Z of clip (~13.0)
+    z_ramp_top = CLIP_BARB_Z - 0.15     # catches right under the 45-deg barb with 0.15 mm clearance
+    z_ramp_bot = z_ramp_top - CLIP_BARB_OUT  # matches the 45-deg barb ramp angle cleanly
+    z_foot = BOARD_BACK - 0.2           # 0.2 mm preload onto the PCB top corners (absorbs tolerance)
+    pad_x0, pad_x1 = 6.5, 9.2           # two contact pads near top corners (clear of centre/antenna & locators)
+
+    # 2D profile in XZ (centred on X = BOARD_CX), extruded symmetrically across CLIP_Y0..CLIP_Y0+CLIP_W.
+    right_outer = [
+        (0.0, z_back),
+        (arm_out, z_back),
+        (arm_out, z_ramp_bot - 1.2),        # end of spring arm
+        (hook_in + 0.6, z_ramp_bot - 1.2),  # lead-in bevel tip
+        (hook_in, z_ramp_bot - 0.5),        # inner nose below the barb ramp
+        (hook_in, z_ramp_bot),              # 45-deg mating face matching the post barb
+        (barb_tip, z_ramp_top),
+        (barb_tip, z_top),                  # clears the barb side up to the top bridge
+        (pad_x1, z_top),
+        (pad_x1, z_foot),                   # right-side corner pressure foot
+        (pad_x0, z_foot),
+        (pad_x0, z_top),                    # arches over PCB centre (clear of components/antenna)
+        (0.0, z_top),
+    ]
+    left_outer = [(-x, z) for x, z in reversed(right_outer[1:-1])]
+    pts = [(BOARD_CX + x, z) for x, z in (right_outer + left_outer)]
+    profile = Plane.XZ * Polygon(*pts, align=None)
+    return Pos(0, CLIP_Y0 + CLIP_W / 2, 0) * extrude(profile, CLIP_W / 2, both=True)
+
+
+def wall_mount_ribs():
+    """Side bayonet retaining ribs and top seat stops inside the body cavity (45-deg ramps, no supports)."""
+    cav_x = W / 2 - WALL
+    rib_in = cav_x - WP_TAB_DEPTH
+    ramp_z0 = WP_RIB_Z0 - WP_TAB_DEPTH  # 45-degree ramp underneath so it prints support-free
+    parts = []
+
+    # Two rib segments per side matching the seated tabs, leaving 6.5 mm open insertion gaps below each.
+    rib_spans = [
+        (TAB_LOW_Y0 - 0.4, TAB_LOW_Y0 + TAB_H + 0.4),
+        (TAB_HIGH_Y0 - 0.4, TAB_HIGH_Y0 + TAB_H + 0.4),
+    ]
+    for sx in (-1, 1):
+        x_wall = sx * cav_x
+        x_in = sx * rib_in
+        if sx > 0:
+            pts = [(x_wall, ramp_z0), (x_wall, WP_RIB_Z1), (x_in, WP_RIB_Z1), (x_in, WP_RIB_Z0)]
+        else:
+            pts = [(x_wall, ramp_z0), (x_in, WP_RIB_Z0), (x_in, WP_RIB_Z1), (x_wall, WP_RIB_Z1)]
+        for y0, y1 in rib_spans:
+            rib = Pos(0, (y0 + y1) / 2, 0) * extrude(
+                Plane.XZ * Polygon(*pts, align=None), (y1 - y0) / 2, both=True
+            )
+            parts.append(rib)
+
+        # Solid stop block right above the upper tab (Y = TAB_HIGH_Y0 + TAB_H + 0.25 .. +2.45)
+        # so the body rests firmly on top of the wall plate when slid down.
+        stop_y0 = TAB_HIGH_Y0 + TAB_H + 0.25
+        stop_y1 = stop_y0 + 2.2
+        if sx > 0:
+            s_pts = [(x_wall, ramp_z0), (x_wall, D), (x_in, D), (x_in, WP_RIB_Z0)]
+        else:
+            s_pts = [(x_wall, ramp_z0), (x_in, WP_RIB_Z0), (x_in, D), (x_wall, D)]
+        stop = Pos(0, (stop_y0 + stop_y1) / 2, 0) * extrude(
+            Plane.XZ * Polygon(*s_pts, align=None), (stop_y1 - stop_y0) / 2, both=True
+        )
+        parts.append(stop)
+
+    out = parts[0]
+    for p in parts[1:]:
+        out += p
+    return out
 
 
 def button_hole():
-    """Hole for the push button through the top wall, with a teardrop tip pointing up in print (+Z)."""
-    r = BUTTON_HOLE / 2
-    pts = [(r * -0.7071, r * 0.7071), (-(2 * r * 0.7071 - BUTTON_TIP_R), BUTTON_TIP_R),
-           (2 * r * 0.7071 - BUTTON_TIP_R, BUTTON_TIP_R), (r * 0.7071, r * 0.7071)]
-    tip = Polygon(*pts, align=None)
-    sketch = Plane.XZ * tip
-    tip_solid = extrude(sketch, amount=10, both=True)
-    hole = Pos(0, H, BUTTON_Z) * (Rot(90, 0, 0) * Cylinder(r, 20) + tip_solid)
-    recess = Pos(0, H - BUTTON_PANEL - 5, BUTTON_Z) * Rot(90, 0, 0) * Cylinder(BUTTON_RECESS_D / 2, 10)
+    """Circular 16.2 mm front-panel hole + Ø24 mm inner recess thinning the panel to 1.6 mm.
+    Prints flat on the build plate: smaller hole at Z=0, wider recess at Z=1.6..2.4 -> zero overhangs."""
+    hole = Pos(BUTTON_CX, BUTTON_CY, 0) * Cylinder(BUTTON_HOLE / 2, WALL + 4.0)
+    recess = Pos(BUTTON_CX, BUTTON_CY, BUTTON_PANEL + 5.0) * Cylinder(BUTTON_RECESS_D / 2, 10.0)
     return hole + recess
 
 
 def body():
-    outer = rounded_prism(W, H, CORNER_R, 0, BODY_D)
+    outer = rounded_prism(W, H, CORNER_R, 0, D)
     outer = chamfer(outer.edges().group_by(Axis.Z)[0], EDGE_CHAMFER)
     cw, ch, cr = cavity_outline()
-    shell = outer - rounded_prism(cw, ch, cr, WALL, BODY_D + 1)
+    shell = outer - rounded_prism(cw, ch, cr, WALL, D + 1.0)
 
-    # Thin the front wall to a skin over the board pocket so the LEDs show through.
+    # Recessed pocket behind the front bezel for the light guide, plus open display window through the front face.
     half = BOARD / 2 + BOARD_FIT
-    shell -= box(-half, half, BOARD_CY - half, BOARD_CY + half, SKIN, WALL + 0.01)
-    shell += corner_locators()
-    board_bottom = BOARD_CY - BOARD / 2
-    shell += clip(0, 6, BOARD_TOP_Y, +1)
-    shell += clip(-8, 4, board_bottom, -1)
-    shell += clip(8, 4, board_bottom, -1)
+    shell -= box(BOARD_CX - half, BOARD_CX + half, BOARD_CY - half, BOARD_CY + half, BEZEL_T, WALL + 0.01)
+    shell -= rounded_prism(WINDOW_X, WINDOW_Y, WINDOW_R, -1.0, BEZEL_T + 0.5, cx=BOARD_CX, cy=BOARD_CY)
 
+    # Internal board cradle & slide-on wall-mount rails.
+    shell += board_cradle()
+    shell += wall_mount_ribs()
+
+    # Front-face button cutout & thinning recess.
     shell -= button_hole()
 
-    # Groove the back cover's ridge snaps into.
-    gw, gh, gr = cavity_outline(GROOVE_DEPTH)
-    gz = BODY_D - SNAP_FROM_BACK
-    shell -= rounded_prism(gw, gh, gr, gz - GROOVE_H / 2, gz + GROOVE_H / 2)
+    # Bottom USB-C plug cutout (open to the back edge Z=D -> zero overhangs, doubles as cool-air intake).
+    shell -= box(BOARD_CX - USB_SLOT_W / 2, BOARD_CX + USB_SLOT_W / 2,
+                 -1.0, WALL + 1.0, USB_SLOT_Z0, D + 1.0)
+
+    # Top-rear passive convection vent slots above the PCB (hidden against the wall, zero overhangs).
+    for vx in VENT_XS:
+        shell -= box(vx - VENT_W / 2, vx + VENT_W / 2, H - WALL - 1.0, H + 1.0, VENT_Z0, D + 1.0)
+
     return shell
 
 
-def back_cover():
-    """Back plate with a lip that plugs into the body and snaps into its groove (in body coordinates)."""
-    plate = rounded_prism(W, H, CORNER_R, BODY_D, D)
-    plate = chamfer(plate.edges().group_by(Axis.Z)[-1], EDGE_CHAMFER)
-    lw, lh, lr = cavity_outline(-LIP_FIT)
-    lip = rounded_prism(lw, lh, lr, BODY_D - LIP_DEPTH, BODY_D + 0.01)
-    lip -= rounded_prism(lw - 2 * LIP_T, lh - 2 * LIP_T, lr - LIP_T, BODY_D - LIP_DEPTH - 1, BODY_D + 1)
-    lip = chamfer(lip.edges().group_by(Axis.Z)[0], 0.5)
+def wall_plate():
+    """Recessed wall-mounting plate (in body coordinates, Z=WP_Z0..D).
+    Flat smooth back for 3M Command strips, plus two countersunk holes for 3.5 mm / #6 screws."""
+    plate = rounded_prism(WP_W_INNER, WP_Y1 - WP_Y0, 2.0, WP_Z0, D, cx=0.0, cy=(WP_Y0 + WP_Y1) / 2)
 
-    rz = BODY_D - SNAP_FROM_BACK
-    ridge = rounded_prism(lw + 2 * RIDGE_OUT, lh + 2 * RIDGE_OUT, lr + RIDGE_OUT, rz - RIDGE_H / 2, rz + RIDGE_H / 2)
-    ridge -= rounded_prism(lw - 1.2, lh - 1.2, lr - 0.6, rz - 1, rz + 1)
-    ridge = chamfer(ridge.edges(), 0.3)
+    # Four side bayonet tabs that lock behind body's side ribs when the body slides down 6.5 mm.
+    tab_x_out = W / 2 - WALL - WP_FIT_X
+    for y0 in (TAB_LOW_Y0, TAB_HIGH_Y0):
+        plate += box(-tab_x_out, tab_x_out, y0, y0 + TAB_H, WP_Z0, D)
 
-    cover = plate + lip + ridge
-    slot_r = CABLE_W / 2
-    slot = box(-slot_r, slot_r, -1, CABLE_TOP_Y - slot_r, BODY_D - LIP_DEPTH - 1, D + 1)
-    slot += Pos(0, CABLE_TOP_Y - slot_r, D) * Cylinder(slot_r, 2 * (LIP_DEPTH + COVER_T + 1))
-    cover -= slot
-    return cover
+    # Two symmetric countersunk screw holes (countersink opens toward -Z, i.e., UP when printed back-down).
+    csk_depth = (SCREW_CSK_D - SCREW_HOLE_D) / 2
+    for sx in (-1, 1):
+        cx = sx * SCREW_DX
+        cy = (WP_Y0 + WP_Y1) / 2
+        plate -= Pos(cx, cy, (WP_Z0 + D) / 2) * Cylinder(SCREW_HOLE_D / 2, WP_T + 2.0)
+        # 90-deg countersink cone: wide at WP_Z0, narrowing to SCREW_HOLE_D at WP_Z0 + csk_depth
+        plate -= Pos(cx, cy, WP_Z0 + csk_depth / 2) * Cone(SCREW_CSK_D / 2, SCREW_HOLE_D / 2, csk_depth)
+        plate -= Pos(cx, cy, WP_Z0 - 0.5) * Cylinder(SCREW_CSK_D / 2, 1.0)
+
+    return plate
 
 
 def main():
     OUT.mkdir(exist_ok=True)
     b = body()
-    c = back_cover()
+    wp = wall_plate()
     g = light_guide()
-    # The cover prints outer face down: flip it so its back face sits on Z=0.
-    c_print = Pos(0, 0, D) * Rot(180, 0, 0) * Pos(0, -H, 0) * c
+    clip = pcb_clip()
 
-    pocket = BOARD / 2 + 4
-    display_test = b & box(-pocket, pocket, BOARD_CY - pocket, BOARD_CY + pocket, -1, BOARD_BACK + 2)
-    # The guide prints front side down, cells vertical.
-    g_print = Pos(0, -BOARD_CY, -GRID_FRONT) * g
-    button_test = b & box(-13, 13, H - 6, H + 1, BUTTON_Z - 13, BUTTON_Z + 13)
+    # Print orientations (all Z=0 on build plate, zero supports):
+    # - body: front face down (as built)
+    # - wall_plate: wall face down (flip 180 deg about X so Z=D sits at Z=0)
+    wp_print = Pos(0, 0, D) * Rot(180, 0, 0) * Pos(0, -H, 0) * wp
+    # - light_guide: front face down, centred at origin
+    g_print = Pos(-BOARD_CX, -BOARD_CY, -GRID_FRONT) * g
+    # - pcb_clip: flat on the bed (rotate 90 deg about X so Y width becomes print Z height)
+    clip_print = Pos(-BOARD_CX, 0, 0) * Rot(90, 0, 0) * Pos(0, -CLIP_Y0, 0) * clip
+    # Shift clip_print so its min Z sits at Z=0
+    clip_bb = clip_print.bounding_box()
+    clip_print = Pos(0, -clip_bb.center().Y, -clip_bb.min.Z) * clip_print
+
+    # Fit tests (print these first):
+    # 1. Display fit test: front skin + pocket + corner locators + catch posts (print in your body white PLA)
+    pocket = BOARD / 2 + 5.0
+    display_test = b & box(BOARD_CX - pocket, BOARD_CX + pocket,
+                           BOARD_CY - pocket, BOARD_CY + pocket, -1.0, CLIP_POST_Z + 1.0)
+    display_test = Pos(-BOARD_CX, -BOARD_CY, 0) * display_test
+
+    # 2. Button fit test: flat 28 x 28 x 2.4 mm front panel coupon (prints flat on the bed, won't tip)
+    button_test = b & box(BUTTON_CX - 14.0, BUTTON_CX + 14.0,
+                          BUTTON_CY - 14.0, BUTTON_CY + 14.0, -1.0, WALL + 1.0)
+    button_test = Pos(-BUTTON_CX, -BUTTON_CY, 0) * button_test
 
     parts = {
         "body": b,
-        "back_cover": c_print,
+        "wall_plate": wp_print,
         "light_guide": g_print,
+        "pcb_clip": clip_print,
         "fit_test_display": display_test,
         "fit_test_button": button_test,
     }
@@ -224,10 +398,14 @@ def main():
         export_stl(part, OUT / f"{name}.stl", tolerance=0.01, angular_tolerance=0.1)
         export_step(part, OUT / f"{name}.step")
         bb = part.bounding_box()
-        print(f"{name}: {bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} mm, valid={part.is_valid}")
-    export_stl(c, OUT / "back_cover_assembled.stl", tolerance=0.01, angular_tolerance=0.1)
+        print(f"{name:18s}: {bb.size.X:5.1f} x {bb.size.Y:5.1f} x {bb.size.Z:5.1f} mm  "
+              f"Z=[{bb.min.Z:.2f}, {bb.max.Z:.2f}]  valid={part.is_valid}")
+
+    # Assembled-coordinate STLs for Blender preview rendering
+    export_stl(wp, OUT / "wall_plate_assembled.stl", tolerance=0.01, angular_tolerance=0.1)
     export_stl(g, OUT / "light_guide_assembled.stl", tolerance=0.01, angular_tolerance=0.1)
-    export_step(Compound([b, c, g]), OUT / "assembly.step")
+    export_stl(clip, OUT / "pcb_clip_assembled.stl", tolerance=0.01, angular_tolerance=0.1)
+    export_step(Compound([b, wp, g, clip]), OUT / "assembly.step")
 
 
 if __name__ == "__main__":
