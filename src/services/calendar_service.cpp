@@ -232,6 +232,13 @@ UpcomingResult CalendarService::checkUpcoming(int days) {
         }
     }
 
+    std::stable_sort(out.bins.begin(), out.bins.end(),
+                     [](const UpcomingBin& a, const UpcomingBin& b) {
+                         if (a.found != b.found) return a.found;
+                         if (!a.found) return false;
+                         return a.date < b.date;
+                     });
+
     out.success = true;
     return out;
 }

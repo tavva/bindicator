@@ -229,4 +229,5 @@ TEST_F(WebServerTest, GetRootReturnsSetupAndCustomBinsUI) {
     EXPECT_NE(resp.body.find("<!DOCTYPE html>"), std::string::npos);
     EXPECT_NE(resp.body.find("/api/config/bins"), std::string::npos);
     EXPECT_NE(resp.body.find("type=\"color\""), std::string::npos);
+    EXPECT_NE(resp.body.find("scheduleStatusPoll"), std::string::npos);
 }

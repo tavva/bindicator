@@ -225,3 +225,37 @@ TEST_F(CalendarServiceTest, CheckUpcomingQueriesSixWeekWindowAndFindsEarliestPer
     EXPECT_NE(url.find("fields="), std::string::npos);
 }
 
+TEST_F(CalendarServiceTest, CheckUpcomingSortsChronologicallyWithNotFoundLast) {
+    authorise();
+    clock.setLocalDate(2026, 12, 22, 20, 0);
+    config.setBinTypes({
+        {"recycling", "(recycling)", Colour(0, 180, 255)},
+        {"garden", "(garden)", Colour(0, 128, 0)},
+        {"rubbish", "(rubbish)", Colour(0, 255, 0)},
+        {"food", "(food)", Colour(255, 200, 0)},
+    });
+
+    network.enqueueGet(200, R"json({
+      "items": [
+        { "status": "confirmed", "summary": "Bins (rubbish)", "start": { "date": "2026-12-28" } },
+        { "status": "confirmed", "summary": "Bins (food)", "start": { "date": "2026-12-28" } },
+        { "status": "confirmed", "summary": "Bins (recycling)", "start": { "date": "2026-12-31" } }
+      ]
+    })json");
+
+    auto res = calendar.checkUpcoming(42);
+    ASSERT_TRUE(res.success);
+    ASSERT_EQ(res.bins.size(), 4u);
+
+    // Earliest date first; same-day tie preserves configured order (rubbish before food)
+    EXPECT_EQ(res.bins[0].binType.name, "rubbish");
+    EXPECT_EQ(res.bins[0].date, "2026-12-28");
+    EXPECT_EQ(res.bins[1].binType.name, "food");
+    EXPECT_EQ(res.bins[1].date, "2026-12-28");
+    EXPECT_EQ(res.bins[2].binType.name, "recycling");
+    EXPECT_EQ(res.bins[2].date, "2026-12-31");
+    // Not found goes last
+    EXPECT_EQ(res.bins[3].binType.name, "garden");
+    EXPECT_FALSE(res.bins[3].found);
+}
+

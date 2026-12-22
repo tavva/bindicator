@@ -371,30 +371,50 @@ async function checkNow() {
   }
 }
 
+let statusPollTimer = null;
+let formHydrated = false;
+
+function scheduleStatusPoll(state) {
+  if (statusPollTimer) clearTimeout(statusPollTimer);
+  const delay = state === 'LOADING' ? 1000 : 5000;
+  statusPollTimer = setTimeout(refreshStatus, delay);
+}
+
 async function refreshStatus() {
-  const r = await fetch('/status');
-  if (!r.ok) return;
-  const s = await r.json();
-  const badge = document.getElementById('state-badge');
-  badge.textContent = s.state;
-  badge.className = 'badge ' + s.state;
+  let state = null;
+  try {
+    const r = await fetch('/status');
+    if (r.ok) {
+      const s = await r.json();
+      state = s.state;
+      const badge = document.getElementById('state-badge');
+      badge.textContent = s.state;
+      badge.className = 'badge ' + s.state;
 
-  const due = document.getElementById('due-bins');
-  if (s.due_bins && s.due_bins.length) {
-    due.innerHTML = s.due_bins.map(b =>
-      '<span class="pill"><span class="dot" style="background:' + rgbToHex(b.r, b.g, b.b) + '"></span>' + esc(b.name) + '</span>'
-    ).join(' ');
-  } else {
-    due.textContent = 'None';
+      const due = document.getElementById('due-bins');
+      if (s.due_bins && s.due_bins.length) {
+        due.innerHTML = s.due_bins.map(b =>
+          '<span class="pill"><span class="dot" style="background:' + rgbToHex(b.r, b.g, b.b) + '"></span>' + esc(b.name) + '</span>'
+        ).join(' ');
+      } else {
+        due.textContent = 'None';
+      }
+
+      document.getElementById('btn-done').style.display = s.state === 'BIN_DUE' ? '' : 'none';
+      document.getElementById('btn-undo').style.display = s.state === 'COMPLETED' ? '' : 'none';
+      document.getElementById('auth-status').textContent = s.authorised ? 'Signed in to Google Calendar' : 'Not signed in yet';
+      if (!formHydrated) {
+        formHydrated = true;
+        if (!document.getElementById('calendar-id').value) document.getElementById('calendar-id').value = s.calendar_id || 'primary';
+        if (!document.getElementById('wifi-ssid').value) document.getElementById('wifi-ssid').value = s.wifi_ssid || '';
+        if (!document.getElementById('timezone').value) document.getElementById('timezone').value = s.timezone || 'Europe/London';
+        document.getElementById('reset-hour').value = s.reset_hour ?? 3;
+      }
+    }
+  } catch (e) {
+    // Ignore transient network errors while polling
   }
-
-  document.getElementById('btn-done').style.display = s.state === 'BIN_DUE' ? '' : 'none';
-  document.getElementById('btn-undo').style.display = s.state === 'COMPLETED' ? '' : 'none';
-  document.getElementById('auth-status').textContent = s.authorised ? 'Signed in to Google Calendar' : 'Not signed in yet';
-  if (!document.getElementById('calendar-id').value) document.getElementById('calendar-id').value = s.calendar_id || 'primary';
-  if (!document.getElementById('wifi-ssid').value) document.getElementById('wifi-ssid').value = s.wifi_ssid || '';
-  if (!document.getElementById('timezone').value) document.getElementById('timezone').value = s.timezone || 'Europe/London';
-  document.getElementById('reset-hour').value = s.reset_hour ?? 3;
+  scheduleStatusPoll(state);
 }
 
 async function init() {
