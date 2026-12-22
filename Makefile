@@ -70,4 +70,8 @@ sim-clean:
 test:
 	cd tests && ./run_tests.sh
 
-.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test
+# Git hooks
+hooks:
+	git config core.hooksPath .githooks
+
+.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test hooks

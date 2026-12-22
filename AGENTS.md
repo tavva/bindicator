@@ -35,7 +35,10 @@ make simulator      # Build native desktop simulator (ncurses UI + localhost HTT
 make sim-run        # Build + run simulator (web UI at http://127.0.0.1:8080)
 make sim-clean      # Clean simulator build artifacts
 make test           # Build and run all native C++ unit tests
+make hooks          # Turn on the git hooks (once per clone; needs gitleaks)
 ```
+
+The hooks in `.githooks/` scan staged changes on commit, and unpushed commits on push, for secrets.
 
 ### Testing (Native C++)
 
