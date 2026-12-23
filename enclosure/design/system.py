@@ -5,7 +5,7 @@ from nurb import *
 # Overall shape
 W = 76.0  # case width
 H = 42.0  # case height
-D = 28.0  # case depth, wall to front face
+D = 30.0  # case depth, wall to front face
 CORNER_R = 6.0  # corner radius of the case seen from the front
 WALL = 2.4  # case wall thickness
 

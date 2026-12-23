@@ -15,10 +15,11 @@ USB_OVERHANG = 0.76         # the socket sticks out past the board's edge
 
 USB_PLUG = (12.85, 7.0)     # largest plug body the USB-C specification allows
 
-BUTTON_THREAD = (12.0, 15.0)    # diameter from the listing, length measured by Ben
-# Head diameter from the listing; head height and nut from DAIER's drawings of the same type of button
-BUTTON_HEAD = (14.0, 4.4)
-BUTTON_NUT_T = 2.5          # scaled off the drawing, which gives no figure
+# Switch Electronics SKU 482790 (16 mm black push-fit momentary, 26.5 x 19 mm overall):
+# Ben measured 20 mm behind the bezel (including solder lugs) and 15 mm cylinder diameter.
+BUTTON_BEZEL_H = 2.0        # front bezel ring protruding ahead of the front face
+BUTTON_CAP = (13.0, 4.5)    # plunger cap diameter and height past the bezel (6.5 mm total ahead of panel)
+BUTTON_BODY_DEPTH = 15.5    # cylindrical body behind the panel; solder lugs extend to 20 mm
 
 
 def display_board():
@@ -46,9 +47,19 @@ def push_button():
     def disc(diameter, z0, z1):
         return Pos(-BUTTON_X, H / 2, (z0 + z1) / 2) * Cylinder(diameter / 2, z1 - z0)
 
-    button = disc(BUTTON_HEAD[0], -BUTTON_HEAD[1], 0.0) + disc(BUTTON_THREAD[0], -0.1, BUTTON_THREAD[1])
-    button += disc(measured("button_nut_corners"), 2.4, 2.4 + BUTTON_NUT_T)
-    return button + disc(8.0, BUTTON_THREAD[1] - 0.1, measured("button_depth_behind_panel"))
+    bezel_d = measured("button_bezel_diameter")
+    body_d = measured("button_body_diameter")
+    total_behind = measured("button_depth_behind_panel")
+    cap_d, cap_h = BUTTON_CAP
+
+    button = disc(bezel_d, -BUTTON_BEZEL_H, 0.0)
+    button += disc(cap_d, -(BUTTON_BEZEL_H + cap_h), -BUTTON_BEZEL_H + 0.1)
+    button += disc(body_d, -0.1, BUTTON_BODY_DEPTH)
+    for sx in (-1, 1):
+        lx = -BUTTON_X + sx * 3.5
+        button += span_box(lx - 0.4, lx + 0.4, H / 2 - 2.0, H / 2 + 2.0,
+                           BUTTON_BODY_DEPTH - 0.1, total_behind)
+    return button
 
 
 @assembly

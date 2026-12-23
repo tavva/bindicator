@@ -1,12 +1,22 @@
-[button_depth_behind_panel]
-value = 18.0
+[button_bezel_diameter]
+value = 19.0
 unit = "mm"
-how = "Measured by Ben on the actual button, about 18 mm including the metal pins (body alone about 15 mm)"
+how = "Switch Electronics SKU 482790 listing: 26.5 x 19 mm overall dimensions"
+
+[button_body_diameter]
+value = 15.0
+unit = "mm"
+how = "Measured by Ben on the actual Switch Electronics SKU 482790 16 mm push-fit button (cylinder diameter behind the bezel, excluding snap clips)"
+
+[button_depth_behind_panel]
+value = 20.0
+unit = "mm"
+how = "Measured by Ben on the actual Switch Electronics SKU 482790 16 mm push-fit button, about 20 mm behind the bezel including the solder lugs"
 
 [button_mounting_hole]
-value = 12.0
+value = 16.0
 unit = "mm"
-how = "RUNCCI-YUN listing text supplied by Ben: mounting hole 12 mm, head diameter 14 mm, 2 solder pins, momentary"
+how = "Switch Electronics order #1057762 / SKU 482790 listing: Black Push-Fit 16mm Momentary Off-(On) Push Button Switch 3A SPST, 16 mm panel cut-out, 26.5 x 19 mm overall"
 
 [button_nut_corners]
 value = 16.17

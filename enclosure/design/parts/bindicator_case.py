@@ -1,4 +1,4 @@
-# ABOUTME: Bindicator case: display window on the left, 12 mm push button on the right, USB-C out of the bottom.
+# ABOUTME: Bindicator case: display window on the left, 16 mm push-fit button on the right, USB-C out of the bottom.
 # ABOUTME: Prints front face down with no supports; slides onto the wall plate.
 from nurb import *
 from system import (
@@ -88,16 +88,24 @@ def wall_mount_ribs():
 
 @part
 def bindicator_case(window_width=21.6, window_height=22.4, button_x=18.0, button_hole_gap=0.4,
-                    usb_slot_width=14.5, front_chamfer=1.0):
+                    button_panel_thickness=2.4, usb_slot_width=14.5, front_chamfer=1.0):
     """The wall-mounted case.
 
     window_width: width of the display opening
     window_height: height of the display opening
     button_x: button centre, distance right of the case centre
-    button_hole_gap: extra width in the 12 mm button hole, as printed holes come out small
+    button_hole_gap: extra width in the 16 mm button hole, as printed holes come out small
+    button_panel_thickness: front wall thickness around the button (lower to thin an inner recess for snap clips)
     usb_slot_width: width of the cable slot in the bottom edge
     front_chamfer: size of the bevel around the front face
     """
+    if button_panel_thickness < 1.0:
+        reject("button_panel_thickness must be at least 1.0 mm so the front wall prints cleanly",
+               param="button_panel_thickness")
+    if button_panel_thickness > WALL:
+        reject(f"button_panel_thickness cannot exceed the {WALL:g} mm front wall",
+               param="button_panel_thickness")
+
     outer = rounded_prism(W, H, CORNER_R, 0, D)
     outer = chamfer(outer.edges().group_by(Axis.Z)[0], front_chamfer)
     shell = outer - rounded_prism(W - 2 * WALL, H - 2 * WALL, CORNER_R - WALL, WALL, D + 1.0)
@@ -109,9 +117,13 @@ def bindicator_case(window_width=21.6, window_height=22.4, button_x=18.0, button
     for piece in board_cradle() + wall_mount_ribs():
         shell += piece
 
-    # Hole for the threaded button, which its own nut clamps to the front from behind.
+    # Hole for the 16 mm push-fit button (plus an optional inner recess if its clips want a thinner panel).
     button_hole = measured("button_mounting_hole") + button_hole_gap
     shell -= Pos(-button_x, H / 2, 0) * Cylinder(button_hole / 2, WALL + 4.0)
+    if button_panel_thickness < WALL:
+        recess_d = max(button_hole + 6.0, 24.0)
+        recess_h = WALL - button_panel_thickness + 2.0
+        shell -= Pos(-button_x, H / 2, button_panel_thickness + recess_h / 2) * Cylinder(recess_d / 2, recess_h)
 
     # USB-C slot, open to the wall side.
     shell -= span_box(BOARD_CX - usb_slot_width / 2, BOARD_CX + usb_slot_width / 2,

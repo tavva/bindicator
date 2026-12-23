@@ -96,15 +96,14 @@ def cyl_z(name, mat, r, x, y, z0, z1, vertices=96):
 
 
 def button(mats, include_body=False):
-    # Head and raised cap in front of the front face (Z=0)
-    cyl_z("button_head", mats["metal"], 7.0, BUTTON_CX, BUTTON_CY, -2.9, 0.0)
-    cyl_z("button_cap", mats["metal"], 4.6, BUTTON_CX, BUTTON_CY, -4.4, -2.9)
+    # Black 16 mm push-fit switch (Switch Electronics SKU 482790): Ø19 mm bezel + Ø13 mm cap ahead of Z=0
+    cyl_z("button_bezel", mats["black"], 9.5, BUTTON_CX, BUTTON_CY, -2.0, 0.0)
+    cyl_z("button_cap", mats["black_matte"], 6.5, BUTTON_CX, BUTTON_CY, -6.5, -2.0)
     if include_body:
-        # Threaded body (15 mm), nut behind the front wall, and pins (to 18 mm)
-        cyl_z("button_body", mats["metal"], 6.0, BUTTON_CX, BUTTON_CY, 0.0, 15.0)
-        cyl_z("button_nut", mats["metal"], 8.1, BUTTON_CX, BUTTON_CY, WALL, WALL + 2.5, vertices=6)
-        for x in (BUTTON_CX - 3.65, BUTTON_CX + 3.65):
-            block("button_pin", mats["metal"], x - 0.25, x + 0.25, BUTTON_CY - 1.0, BUTTON_CY + 1.0, 15.0, 18.0)
+        # Ø15 mm cylindrical body (15.5 mm) and solder lugs extending to 20 mm behind the front face
+        cyl_z("button_body", mats["grey"], 7.5, BUTTON_CX, BUTTON_CY, 0.0, 15.5)
+        for x in (BUTTON_CX - 3.5, BUTTON_CX + 3.5):
+            block("button_lug", mats["metal"], x - 0.4, x + 0.4, BUTTON_CY - 2.0, BUTTON_CY + 2.0, 15.5, 20.0)
 
 
 def board_and_cable(mats, include_pcb=True):
@@ -213,6 +212,9 @@ def mats():
         "shell": material("shell", (0.92, 0.91, 0.88), rough=0.52),
         "plate": material("plate", (0.86, 0.85, 0.82), rough=0.55),
         "clip": material("clip", (0.20, 0.48, 0.72), rough=0.45),
+        "black": material("black", (0.03, 0.03, 0.03), rough=0.35),
+        "black_matte": material("black_matte", (0.04, 0.04, 0.04), rough=0.58),
+        "grey": material("grey", (0.26, 0.26, 0.28), rough=0.45),
         "metal": material("metal", (0.72, 0.72, 0.74), rough=0.25),
         "pcb": material("pcb", (0.02, 0.03, 0.05), rough=0.4),
         "cable": material("cable", (0.14, 0.14, 0.15), rough=0.5),
