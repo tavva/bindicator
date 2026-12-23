@@ -16,3 +16,4 @@ simulator/simulator
 simulator/simulator-state.json
 simulator-state.json
 .env
+.agents/plugins/nurb/
