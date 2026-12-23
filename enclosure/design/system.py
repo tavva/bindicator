@@ -5,7 +5,7 @@ from nurb import *
 # Overall shape
 W = 76.0  # case width
 H = 42.0  # case height
-D = 30.0  # case depth, wall to front face
+D = 35.0  # case depth, wall to front face
 CORNER_R = 6.0  # corner radius of the case seen from the front
 WALL = 2.4  # case wall thickness
 
@@ -33,13 +33,23 @@ CLIP_Y0 = BOARD_CY + BOARD / 2 - 2.0
 CLIP_POST_Z = BOARD_BACK + 4.0
 CLIP_BARB_Z = BOARD_BACK + 2.4
 
-# Slide-on wall plate
-WP_T = 3.0  # wall plate thickness
-WP_TAB_DEPTH = 3.0  # how far the plate's side tabs reach behind the case's ribs
-TAB_H = 5.5  # height of each side tab
-TAB_LOW_Y0 = 13.0  # height of the lower tabs above the case bottom
-TAB_HIGH_Y0 = 26.0  # height of the upper tabs above the case bottom
+# Slide-on wall plate (bayonet double-dovetail + snap detent)
+WP_T = 3.0  # wall plate base thickness against the wall
+WP_TAB_DEPTH = 3.0  # how far the dovetail wings flare outward and the case ribs reach inward
+WP_WING_TIP_T = 1.8  # thickness at the outer tip of each flared wing
+WP_LOCK_GAP = 0.5  # Z clearance between the mating 45-degree lock faces (~0.35 mm perpendicular)
+TAB_H = 5.5  # height of each side wing
+TAB_LOW_Y0 = 13.0  # height of the lower wings above the case bottom
+TAB_HIGH_Y0 = 26.0  # height of the upper wings above the case bottom
 WP_Z0 = D - WP_T
+WP_WING_Z0 = WP_Z0 - WP_TAB_DEPTH - WP_WING_TIP_T
+
+# Snap detent that clicks the case home at the bottom of its slide
+SNAP_X = -26.2  # outer back face of the snap arm
+SNAP_Y0 = 25.0  # root height of the snap arm
+SNAP_LEN = 12.5  # length of the snap arm
+SNAP_T = 1.2  # root thickness of the snap arm
+SNAP_W = 5.0  # depth of the snap arm from the wall
 
 
 def rounded_prism(w, h, r, z0, z1, cx=0.0, cy=H / 2):

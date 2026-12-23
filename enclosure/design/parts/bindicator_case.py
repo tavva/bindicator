@@ -3,8 +3,9 @@
 from nurb import *
 from system import (
     BEZEL_T, BOARD, BOARD_BACK, BOARD_CX, BOARD_CY, BOARD_FIT, CLIP_BARB_OUT, CLIP_BARB_Z,
-    CLIP_POST_T, CLIP_POST_Z, CLIP_W, CLIP_Y0, CORNER_R, D, H, TAB_H, TAB_HIGH_Y0, TAB_LOW_Y0,
-    W, WALL, WP_TAB_DEPTH, WP_Z0, rounded_prism, span_box, xz_prism,
+    CLIP_POST_T, CLIP_POST_Z, CLIP_W, CLIP_Y0, CORNER_R, D, H, SNAP_LEN, SNAP_T, SNAP_W,
+    SNAP_X, SNAP_Y0, TAB_H, TAB_HIGH_Y0, TAB_LOW_Y0, W, WALL, WP_LOCK_GAP, WP_TAB_DEPTH,
+    WP_WING_Z0, WP_Z0, rounded_prism, span_box, xz_prism,
 )
 
 HALF = BOARD / 2 + BOARD_FIT
@@ -15,9 +16,9 @@ BOT_LIP_OVER = 0.7      # bottom corner overhang that captures the tilted-in boa
 BOT_LIP_GAP = 0.35      # clearance behind the board in the bottom corner pockets
 USB_SLOT_Z0 = 5.0       # slot starts ahead of the board's front so the plug clears; open to the wall side
 
-WP_CLEAR_Z = 0.35       # sliding clearance between the ribs and the wall plate
-WP_RIB_Z1 = WP_Z0 - WP_CLEAR_Z
-WP_RIB_Z0 = WP_RIB_Z1 - 2.6
+WP_SIDE_GAP = 0.25      # matches wall_plate's default side_gap
+WP_RIB_Z_WALL = WP_Z0 - WP_TAB_DEPTH - WP_SIDE_GAP + WP_LOCK_GAP
+WP_RIB_Z_IN = WP_RIB_Z_WALL + WP_TAB_DEPTH
 
 VENT_Z0 = D - 6.0          # vents run from here to the wall side, along the top above the board
 VENT_W = 4.5
@@ -69,25 +70,43 @@ def board_cradle():
 
 
 def wall_mount_ribs():
-    """Side ribs the wall plate's tabs lock behind, and the stops the case rests on."""
+    """Side 45-degree locking ribs at the back rim that hook behind the wall plate's flared wings, plus top stops."""
     parts = []
-    ramp_z0 = WP_RIB_Z0 - WP_TAB_DEPTH  # 45-degree ramp under each rib
     stop_y0 = TAB_HIGH_Y0 + TAB_H + 0.25
     for sx in (-1, 1):
         x_wall = sx * (W / 2 - WALL)
         x_in = x_wall - sx * WP_TAB_DEPTH
         for tab_y0 in (TAB_LOW_Y0, TAB_HIGH_Y0):
             parts.append(xz_prism(
-                [(x_wall, ramp_z0), (x_wall, WP_RIB_Z1), (x_in, WP_RIB_Z1), (x_in, WP_RIB_Z0)],
+                [(x_wall, WP_RIB_Z_WALL), (x_in, WP_RIB_Z_IN), (x_in, D), (x_wall, D)],
                 tab_y0 - 0.4, tab_y0 + TAB_H + 0.4))
         parts.append(xz_prism(
-            [(x_wall, ramp_z0), (x_wall, D), (x_in, D), (x_in, WP_RIB_Z0)],
+            [(x_wall, WP_WING_Z0 - WP_TAB_DEPTH), (x_in, WP_WING_Z0), (x_in, D), (x_wall, D)],
             stop_y0, stop_y0 + 2.2))
     return parts
 
 
+def snap_catch_block():
+    """Corbelled catch block on the top inner wall that receives the wall plate's snap detent arm."""
+    y_top = H - WALL
+    y_bot = SNAP_Y0 + SNAP_LEN - 4.5       # 33.0 mm: sturdy lip below the hook pocket
+    x_in = SNAP_X + SNAP_T + 0.15          # clears the arm shaft while engaging the hook
+    x_out = x_in + 3.4
+    z_front = D - SNAP_W
+    z_corbel = z_front - (y_top - y_bot)   # 45-degree corbel back to the top inner wall
+    profile = Plane.YZ * Polygon(
+        (y_top + 0.5, z_corbel),
+        (y_top, z_corbel),
+        (y_bot, z_front),
+        (y_bot, D),
+        (y_top + 0.5, D),
+        align=None,
+    )
+    return Pos((x_in + x_out) / 2, 0, 0) * extrude(profile, (x_out - x_in) / 2, both=True)
+
+
 @part
-def bindicator_case(window_width=21.6, window_height=22.4, button_x=18.0, button_hole_gap=0.4,
+def bindicator_case(window_width=21.6, window_height=22.4, button_x=18.0, button_hole_gap=0.2,
                     button_panel_thickness=2.4, usb_slot_width=14.5, front_chamfer=1.0):
     """The wall-mounted case.
 
@@ -114,8 +133,14 @@ def bindicator_case(window_width=21.6, window_height=22.4, button_x=18.0, button
     shell -= span_box(BOARD_CX - HALF, BOARD_CX + HALF, BOARD_CY - HALF, BOARD_CY + HALF, BEZEL_T, WALL + 0.01)
     shell -= rounded_prism(window_width, window_height, 1.0, -1.0, BEZEL_T + 0.5, cx=BOARD_CX, cy=BOARD_CY)
 
-    for piece in board_cradle() + wall_mount_ribs():
+    for piece in board_cradle() + wall_mount_ribs() + [snap_catch_block()]:
         shell += piece
+
+    # Cut the relaxed catch pocket for the wall plate's snap detent arm.
+    at_case = Plane((SNAP_X, SNAP_Y0, D), x_dir=(0, 1, 0), z_dir=(0, 0, -1))
+    _, catch = snap_arm(SNAP_LEN, SNAP_T, SNAP_W, at=at_case, material="pla",
+                        often=True, release=True, taper=False, on_this_part=False)
+    shell -= catch
 
     # Hole for the 16 mm push-fit button (plus an optional inner recess if its clips want a thinner panel).
     button_hole = measured("button_mounting_hole") + button_hole_gap
