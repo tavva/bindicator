@@ -209,3 +209,34 @@ TEST_F(RendererTest, OtaResultDrawsGreenOnSuccessAndRedOnFailure) {
     EXPECT_GT(maxComponent(0), 0u);
     EXPECT_EQ(maxComponent(1), 0u);
 }
+
+TEST_F(RendererTest, IdleWinkShowsSmileyWinksThenReturnsBlank) {
+    StateChange idle{BindicatorState::LOADING, BindicatorState::IDLE, {}};
+    clock.advanceMs(100);
+    renderer.update(idle);
+    renderer.render();
+    EXPECT_FALSE(hasAnyPixelSet());
+
+    // Trigger wink: both eyes open initially (col=2,row=2 and col=5,row=2)
+    renderer.triggerWink();
+    renderer.render();
+    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_GT(display.pixels[2][5].r, 0u);
+
+    // Mid-animation (~900ms): right eye closes (wink!)
+    clock.advanceMs(900);
+    renderer.render();
+    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_EQ(display.pixels[2][5].r, 0u);
+
+    // After wink (~1400ms): both eyes open again
+    clock.advanceMs(500);
+    renderer.render();
+    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_GT(display.pixels[2][5].r, 0u);
+
+    // Past total duration (~2300ms): screen returns blank
+    clock.advanceMs(900);
+    renderer.render();
+    EXPECT_FALSE(hasAnyPixelSet());
+}

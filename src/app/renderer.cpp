@@ -16,6 +16,7 @@ const Colour Renderer::SETUP_YELLOW(255, 200, 0);
 const Colour Renderer::LOADING_WHITE(200, 200, 200);
 const Colour Renderer::COMPLETE_GREEN(0, 255, 0);
 const Colour Renderer::OTA_CYAN(0, 180, 255);
+const Colour Renderer::SMILEY_YELLOW(255, 200, 0);
 
 const uint8_t Renderer::exclamation_[8][8] = {
     {2,0,0,0,0,0,0,2},
@@ -50,6 +51,17 @@ const uint8_t Renderer::completeImage_[8][8] = {
     {0,0,1,1,1,1,0,0}
 };
 
+const uint8_t Renderer::winkImage_[8][8] = {
+    {0,0,1,1,1,1,0,0},
+    {0,1,0,0,0,0,1,0},
+    {1,0,1,0,0,0,0,1},
+    {1,0,0,0,0,0,0,1},
+    {1,0,1,0,0,1,0,1},
+    {1,0,0,1,1,0,0,1},
+    {0,1,0,0,0,0,1,0},
+    {0,0,1,1,1,1,0,0}
+};
+
 Renderer::Renderer(Display& display, Clock& clock)
     : display_(display), clock_(clock) {}
 
@@ -62,6 +74,15 @@ void Renderer::update(const StateChange& change) {
     pulseStartMs_ = 0;
     binCycleStartMs_ = now;
     currentBinIndex_ = 0;
+    if (currentState_ != BindicatorState::IDLE) {
+        winkActive_ = false;
+    }
+    dirty_ = true;
+}
+
+void Renderer::triggerWink() {
+    winkActive_ = true;
+    winkStartMs_ = clock_.millis();
     dirty_ = true;
 }
 
@@ -191,7 +212,28 @@ void Renderer::renderBitmapTwoColour(const uint8_t bitmap[8][8],
 }
 
 void Renderer::renderIdle() {
-    // Display stays cleared
+    if (!winkActive_) {
+        return;  // Display stays cleared
+    }
+
+    uint32_t elapsed = clock_.millis() - winkStartMs_;
+    if (elapsed >= WINK_TOTAL_MS) {
+        winkActive_ = false;
+        return;
+    }
+
+    const uint8_t (*bitmap)[8] =
+        (elapsed >= WINK_OPEN_BEFORE_MS && elapsed < WINK_CLOSED_END_MS)
+            ? winkImage_
+            : completeImage_;
+
+    for (int row = 0; row < 8; row++) {
+        for (int col = 0; col < 8; col++) {
+            if (bitmap[row][col] == 1) {
+                display_.setPixel(col, row, SMILEY_YELLOW);
+            }
+        }
+    }
 }
 
 void Renderer::renderBinDue() {

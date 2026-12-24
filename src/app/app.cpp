@@ -222,6 +222,8 @@ void App::handleButtonEvent(InputEvent event) {
             if (bindicator_->getState() != current) {
                 notifyRenderer(current);
             }
+        } else if (current == BindicatorState::IDLE) {
+            renderer_->triggerWink();
         }
     } else if (event == InputEvent::LONG_PRESS) {
         if (current == BindicatorState::SETUP) {

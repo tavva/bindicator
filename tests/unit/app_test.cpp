@@ -488,3 +488,37 @@ TEST_F(AppTest, DeferredRollbackConfirmsUnconfiguredSetupModeWhenApIsUp) {
     app.loop();
     EXPECT_EQ(firmwareUpdater.markValidCount, 1);
 }
+
+TEST_F(AppTest, ShortPressInIdleTriggersWinkingSmileyAndStaysIdle) {
+    configureFullSetup();
+    enqueueTokenRefresh();
+    enqueueCalendarResponse(calendarResponseWithBins({}));
+
+    auto app = createApp();
+    app.setup();
+    taskRunner.runAllTasks();
+    app.loop();
+    ASSERT_EQ(app.getState(), BindicatorState::IDLE);
+
+    // Screen is blank in IDLE
+    EXPECT_EQ(display.pixels[2][2].r, 0u);
+
+    // Short press triggers smiley face without leaving IDLE
+    input.push(InputEvent::SHORT_PRESS);
+    app.loop();
+    EXPECT_EQ(app.getState(), BindicatorState::IDLE);
+    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_GT(display.pixels[2][5].r, 0u);
+
+    // Winks right eye
+    clock.advanceMs(900);
+    app.loop();
+    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_EQ(display.pixels[2][5].r, 0u);
+
+    // Returns blank after animation ends
+    clock.advanceMs(1500);
+    app.loop();
+    EXPECT_EQ(display.pixels[2][2].r, 0u);
+    EXPECT_EQ(display.pixels[2][5].r, 0u);
+}
