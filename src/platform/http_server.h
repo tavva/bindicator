@@ -22,10 +22,31 @@ struct HttpRequest {
 
 using RouteHandler = std::function<HttpResponse(const HttpRequest&)>;
 
+enum class UploadPhase {
+    START,
+    WRITE,
+    END,
+    ABORTED
+};
+
+struct UploadChunk {
+    UploadPhase phase = UploadPhase::WRITE;
+    std::string filename;
+    const uint8_t* data = nullptr;
+    size_t length = 0;
+    size_t totalBytesReceived = 0;
+    size_t contentLength = 0;  // Expected firmware/payload size if known, else 0
+};
+
+using UploadHandler = std::function<void(const UploadChunk&)>;
+
 class HttpServer {
 public:
     virtual void on(const std::string& path, const std::string& method,
                     RouteHandler handler) = 0;
+    virtual void onUpload(const std::string& path, const std::string& method,
+                          RouteHandler finishHandler,
+                          UploadHandler uploadHandler) = 0;
     virtual void handleClient() = 0;
     virtual void begin(uint16_t port = 80) = 0;
     virtual ~HttpServer() = default;

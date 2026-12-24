@@ -60,6 +60,9 @@ static const char* kIndexHtml = R"HTML(<!DOCTYPE html>
   .upcoming-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:6px 0; font-size:.9rem; }
   .upcoming-date { font-weight:600; }
   .upcoming-none { color:var(--muted); font-size:.85rem; }
+  .progress { width:100%; height:8px; background:#111418; border:1px solid var(--border); border-radius:999px; overflow:hidden; margin-top:10px; display:none; }
+  .progress-fill { height:100%; width:0%; background:var(--blue); transition:width .15s linear; }
+  input[type=file] { width:100%; color:var(--muted); font-size:.88rem; }
 </style>
 </head>
 <body>
@@ -173,6 +176,23 @@ static const char* kIndexHtml = R"HTML(<!DOCTYPE html>
       <button type="button" class="primary" onclick="saveWifi()">Save Wi-Fi</button>
     </div>
     <div id="wifi-msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row between">
+      <h2>Firmware Update</h2>
+      <span id="fw-version" class="sub">Loading...</span>
+    </div>
+    <p class="sub">Upload a compiled <code>.bin</code> firmware image over Wi-Fi, or run <code>make ota</code> from the repo.</p>
+    <div class="row">
+      <div class="field">
+        <label for="ota-file">Firmware file (.bin)</label>
+        <input id="ota-file" type="file" accept=".bin,application/octet-stream">
+      </div>
+      <button id="btn-ota" type="button" class="primary" onclick="uploadFirmware()">Upload Firmware</button>
+    </div>
+    <div id="ota-progress" class="progress"><div id="ota-progress-fill" class="progress-fill"></div></div>
+    <div id="ota-msg" class="msg"></div>
   </div>
 </div>
 
@@ -303,6 +323,89 @@ async function saveWifi() {
   setMsg('wifi-msg', r.ok ? 'Wi-Fi credentials saved. Connecting...' : 'Failed to save Wi-Fi.', r.ok ? 'ok' : 'err');
 }
 
+function waitForReboot(prevVersion) {
+  const startedAt = Date.now();
+  const poll = async () => {
+    try {
+      const r = await fetch('/status');
+      if (r.ok) {
+        const s = await r.json();
+        if (s.firmware_version && s.firmware_version !== prevVersion) {
+          document.getElementById('fw-version').textContent = s.firmware_version;
+          setMsg('ota-msg', 'Rebooted on firmware: ' + s.firmware_version, 'ok');
+          refreshStatus();
+          return;
+        }
+        if (Date.now() - startedAt > 5000) {
+          setMsg('ota-msg', 'Device is back online (' + (s.firmware_version || 'ready') + ').', 'ok');
+          refreshStatus();
+          return;
+        }
+      }
+    } catch (e) {
+      // Expected while device is rebooting
+    }
+    if (Date.now() - startedAt < 45000) {
+      setTimeout(poll, 1500);
+    } else {
+      setMsg('ota-msg', 'Reboot is taking longer than expected — refresh the page in a moment.', '');
+    }
+  };
+  setTimeout(poll, 2500);
+}
+
+function uploadFirmware() {
+  const input = document.getElementById('ota-file');
+  const file = input.files && input.files[0];
+  if (!file) {
+    setMsg('ota-msg', 'Choose a compiled .bin firmware file first.', 'err');
+    return;
+  }
+  const btn = document.getElementById('btn-ota');
+  const bar = document.getElementById('ota-progress');
+  const fill = document.getElementById('ota-progress-fill');
+  const prevVersion = document.getElementById('fw-version').textContent;
+
+  btn.disabled = true;
+  btn.textContent = 'Uploading...';
+  bar.style.display = 'block';
+  fill.style.width = '0%';
+  setMsg('ota-msg', 'Uploading ' + file.name + ' (' + Math.round(file.size / 1024) + ' KB)...', '');
+
+  const form = new FormData();
+  form.append('firmware', file, file.name);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/ota');
+  xhr.setRequestHeader('X-Firmware-Size', String(file.size));
+  xhr.upload.onprogress = (ev) => {
+    if (ev.lengthComputable && ev.total > 0) {
+      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+      fill.style.width = pct + '%';
+      setMsg('ota-msg', 'Uploading... ' + pct + '%', '');
+    }
+  };
+  xhr.onload = () => {
+    btn.disabled = false;
+    btn.textContent = 'Upload Firmware';
+    let data = {};
+    try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+    if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+      fill.style.width = '100%';
+      setMsg('ota-msg', 'Upload complete — rebooting Bindicator...', 'ok');
+      waitForReboot(prevVersion);
+    } else {
+      setMsg('ota-msg', data.error || ('Upload failed (HTTP ' + xhr.status + ').'), 'err');
+    }
+  };
+  xhr.onerror = () => {
+    btn.disabled = false;
+    btn.textContent = 'Upload Firmware';
+    setMsg('ota-msg', 'Connection interrupted during upload.', 'err');
+  };
+  xhr.send(form);
+}
+
 async function postAction(path) {
   const r = await fetch(path, { method: 'POST' });
   setMsg('status-msg', r.ok ? 'Updated.' : 'Request failed.', r.ok ? 'ok' : 'err');
@@ -403,6 +506,9 @@ async function refreshStatus() {
       document.getElementById('btn-done').style.display = s.state === 'BIN_DUE' ? '' : 'none';
       document.getElementById('btn-undo').style.display = s.state === 'COMPLETED' ? '' : 'none';
       document.getElementById('auth-status').textContent = s.authorised ? 'Signed in to Google Calendar' : 'Not signed in yet';
+      if (s.firmware_version) {
+        document.getElementById('fw-version').textContent = s.firmware_version;
+      }
       if (!formHydrated) {
         formHydrated = true;
         if (!document.getElementById('calendar-id').value) document.getElementById('calendar-id').value = s.calendar_id || 'primary';
@@ -448,11 +554,11 @@ static std::string escapeHtmlAttr(const std::string& input) {
 
 WebServer::WebServer(HttpServer& httpServer, Network& network, ConfigService& config,
                      AuthService& auth, CalendarService& calendar,
-                     StateProvider& stateProvider,
+                     StateProvider& stateProvider, FirmwareUpdater& firmwareUpdater,
                      WebServerCallbacks callbacks)
     : httpServer_(httpServer), network_(network), config_(config), auth_(auth),
       calendar_(calendar), stateProvider_(stateProvider),
-      callbacks_(std::move(callbacks)) {
+      firmwareUpdater_(firmwareUpdater), callbacks_(std::move(callbacks)) {
     registerRoutes();
 }
 
@@ -482,6 +588,7 @@ void WebServer::registerRoutes() {
         doc["calendar_id"] = config_.getCalendarId();
         doc["timezone"] = config_.getTimezone();
         doc["reset_hour"] = config_.getResetHour();
+        doc["firmware_version"] = firmwareUpdater_.currentVersion();
         doc["local_ip"] = network_.getLocalIp();
 
         if (!dueBins.empty()) {
@@ -570,6 +677,7 @@ void WebServer::registerRoutes() {
         JsonDocument doc;
         doc["timezone"] = config_.getTimezone();
         doc["reset_hour"] = config_.getResetHour();
+        doc["firmware_version"] = firmwareUpdater_.currentVersion();
         std::string out;
         serializeJson(doc, out);
         return {200, out, "application/json"};
@@ -656,6 +764,16 @@ void WebServer::registerRoutes() {
         return {200, R"({"ok":true})", "application/json"};
     });
 
+    httpServer_.onUpload(
+        "/api/ota", "POST",
+        [this](const HttpRequest& req) -> HttpResponse {
+            return handleOtaComplete(req);
+        },
+        [this](const UploadChunk& chunk) {
+            handleOtaChunk(chunk);
+        }
+    );
+
     httpServer_.on("/oauth_callback", "GET", [this](const HttpRequest& req) -> HttpResponse {
         auto it = req.params.find("code");
         if (it == req.params.end() || it->second.empty()) {
@@ -692,6 +810,161 @@ void WebServer::registerRoutes() {
     httpServer_.on("/", "GET", [](const HttpRequest&) -> HttpResponse {
         return {200, kIndexHtml, "text/html; charset=utf-8"};
     });
+}
+
+void WebServer::handleOtaChunk(const UploadChunk& chunk) {
+    switch (chunk.phase) {
+        case UploadPhase::START:
+            otaStarted_ = true;
+            otaActive_ = false;
+            otaFailed_ = false;
+            otaFinishedNotified_ = false;
+            otaErrorStatus_ = 500;
+            otaError_.clear();
+            otaBytesWritten_ = 0;
+            otaExpectedSize_ = chunk.contentLength;
+
+            if (callbacks_.onOtaStart && !callbacks_.onOtaStart()) {
+                otaFailed_ = true;
+                otaErrorStatus_ = 503;
+                otaError_ = "Device is busy checking calendar; please retry in a moment";
+                return;
+            }
+
+            if (!firmwareUpdater_.begin(chunk.contentLength)) {
+                otaFailed_ = true;
+                otaErrorStatus_ = 400;
+                otaError_ = firmwareUpdater_.lastError();
+                if (otaError_.empty()) otaError_ = "Could not start firmware update";
+                if (callbacks_.onOtaFinish) {
+                    callbacks_.onOtaFinish(false);
+                    otaFinishedNotified_ = true;
+                }
+                return;
+            }
+
+            otaActive_ = true;
+            if (callbacks_.onOtaProgress) {
+                callbacks_.onOtaProgress(0, otaExpectedSize_);
+            }
+            break;
+
+        case UploadPhase::WRITE:
+            if (!otaActive_ || otaFailed_) {
+                return;
+            }
+            if (!firmwareUpdater_.write(chunk.data, chunk.length)) {
+                otaFailed_ = true;
+                otaActive_ = false;
+                otaErrorStatus_ = 500;
+                otaError_ = firmwareUpdater_.lastError();
+                if (otaError_.empty()) otaError_ = "Failed writing firmware chunk";
+                firmwareUpdater_.abort();
+                if (callbacks_.onOtaFinish) {
+                    callbacks_.onOtaFinish(false);
+                    otaFinishedNotified_ = true;
+                }
+                return;
+            }
+            otaBytesWritten_ += chunk.length;
+            if (callbacks_.onOtaProgress) {
+                callbacks_.onOtaProgress(otaBytesWritten_, otaExpectedSize_);
+            }
+            break;
+
+        case UploadPhase::END:
+            if (!otaActive_ || otaFailed_) {
+                return;
+            }
+            otaActive_ = false;
+            if (otaBytesWritten_ == 0) {
+                otaFailed_ = true;
+                otaErrorStatus_ = 400;
+                otaError_ = "Empty firmware file";
+                firmwareUpdater_.abort();
+                return;
+            }
+            if (!firmwareUpdater_.end()) {
+                otaFailed_ = true;
+                otaErrorStatus_ = 400;
+                otaError_ = firmwareUpdater_.lastError();
+                if (otaError_.empty()) otaError_ = "Firmware validation failed";
+            }
+            break;
+
+        case UploadPhase::ABORTED:
+            if (otaActive_) {
+                firmwareUpdater_.abort();
+                otaActive_ = false;
+            }
+            if (!otaFailed_) {
+                otaFailed_ = true;
+                otaErrorStatus_ = 400;
+                otaError_ = "Firmware upload aborted";
+            }
+            if (!otaFinishedNotified_ && callbacks_.onOtaFinish) {
+                callbacks_.onOtaFinish(false);
+                otaFinishedNotified_ = true;
+            }
+            break;
+    }
+}
+
+HttpResponse WebServer::handleOtaComplete(const HttpRequest&) {
+    JsonDocument doc;
+    if (!otaStarted_) {
+        doc["ok"] = false;
+        doc["error"] = "No firmware file uploaded";
+        std::string out;
+        serializeJson(doc, out);
+        return {400, out, "application/json"};
+    }
+
+    if (otaActive_) {
+        // Upload finished without an explicit END chunk
+        firmwareUpdater_.abort();
+        otaActive_ = false;
+        otaFailed_ = true;
+        otaErrorStatus_ = 400;
+        if (otaError_.empty()) otaError_ = "Incomplete firmware upload";
+    }
+
+    bool failed = otaFailed_;
+    int status = otaErrorStatus_;
+    std::string error = otaError_;
+    size_t bytes = otaBytesWritten_;
+    bool alreadyNotified = otaFinishedNotified_;
+
+    // Reset per-upload state so subsequent requests start clean
+    otaStarted_ = false;
+    otaActive_ = false;
+    otaFailed_ = false;
+    otaFinishedNotified_ = false;
+    otaError_.clear();
+    otaBytesWritten_ = 0;
+    otaExpectedSize_ = 0;
+
+    if (failed) {
+        if (!alreadyNotified && callbacks_.onOtaFinish) {
+            callbacks_.onOtaFinish(false);
+        }
+        doc["ok"] = false;
+        doc["error"] = error.empty() ? "Firmware update failed" : error;
+        std::string out;
+        serializeJson(doc, out);
+        return {status, out, "application/json"};
+    }
+
+    if (callbacks_.onOtaFinish) {
+        callbacks_.onOtaFinish(true);
+    }
+
+    doc["ok"] = true;
+    doc["bytes"] = bytes;
+    doc["message"] = "Firmware updated, rebooting...";
+    std::string out;
+    serializeJson(doc, out);
+    return {200, out, "application/json"};
 }
 
 }  // namespace bindicator

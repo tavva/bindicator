@@ -163,3 +163,49 @@ TEST_F(RendererTest, RenderWithoutUpdateDoesNotCrash) {
     renderer.render();
     EXPECT_GT(display.showCount, 0);
 }
+
+TEST_F(RendererTest, OtaProgressFillsPixelsProportionallyAndThrottlesRedraws) {
+    int showsBefore = display.showCount;
+    renderer.renderOtaProgress(50, 100);  // 50% -> 32 pixels
+    EXPECT_EQ(display.showCount, showsBefore + 1);
+
+    int lit = 0;
+    for (int y = 0; y < FakeDisplay::H; y++)
+        for (int x = 0; x < FakeDisplay::W; x++)
+            if (display.pixels[y][x].b > 0) lit++;
+    EXPECT_EQ(lit, 32);
+
+    // Same pixel bucket does not trigger redundant show()
+    renderer.renderOtaProgress(51, 100);
+    EXPECT_EQ(display.showCount, showsBefore + 1);
+
+    // Normal render() is suppressed while OTA overlay is active
+    clock.advanceMs(100);
+    renderer.render();
+    EXPECT_EQ(display.showCount, showsBefore + 1);
+
+    // 100% fills all 64 pixels
+    renderer.renderOtaProgress(100, 100);
+    lit = 0;
+    for (int y = 0; y < FakeDisplay::H; y++)
+        for (int x = 0; x < FakeDisplay::W; x++)
+            if (display.pixels[y][x].b > 0) lit++;
+    EXPECT_EQ(lit, 64);
+
+    // Clearing override resumes normal rendering
+    renderer.clearOtaOverride();
+    StateChange idle{BindicatorState::LOADING, BindicatorState::IDLE, {}};
+    renderer.update(idle);
+    renderer.render();
+    EXPECT_FALSE(hasAnyPixelSet());
+}
+
+TEST_F(RendererTest, OtaResultDrawsGreenOnSuccessAndRedOnFailure) {
+    renderer.renderOtaResult(true);
+    EXPECT_GT(maxComponent(1), 0u);
+    EXPECT_EQ(maxComponent(0), 0u);
+
+    renderer.renderOtaResult(false);
+    EXPECT_GT(maxComponent(0), 0u);
+    EXPECT_EQ(maxComponent(1), 0u);
+}

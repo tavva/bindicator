@@ -15,4 +15,5 @@ tests/unit/rewrite_test_runner
 simulator/simulator
 simulator/simulator-state.json
 simulator-state.json
+/build/
 .env

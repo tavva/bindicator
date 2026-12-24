@@ -8,6 +8,7 @@
 #include "src/platform_esp32/esp32_clock.h"
 #include "src/platform_esp32/esp32_task_runner.h"
 #include "src/platform_esp32/esp32_log.h"
+#include "src/platform_esp32/esp32_firmware_updater.h"
 #include "src/platform_esp32/legacy_migration.h"
 #include "src/platform/mailbox.h"
 #include "src/app/app.h"
@@ -42,11 +43,12 @@ bindicator::Esp32Input espInput(BUTTON_PIN);
 bindicator::Esp32Clock espClock;
 bindicator::Esp32TaskRunner espTaskRunner;
 bindicator::Esp32Log espLog;
+bindicator::Esp32FirmwareUpdater espFirmwareUpdater(espLog);
 bindicator::Mailbox<bindicator::CalendarResult> calendarMailbox(4);
 
 bindicator::App app(espDisplay, espNetwork, espHttpServer, espStorage, espInput,
                     espClock, espTaskRunner, espLog, calendarMailbox,
-                    loadCredentials());
+                    espFirmwareUpdater, loadCredentials());
 
 void setup() {
     Serial.begin(115200);

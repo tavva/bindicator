@@ -6,6 +6,7 @@
 #include "fakes/fake_storage.h"
 #include "fakes/fake_clock.h"
 #include "fakes/fake_log.h"
+#include "fakes/fake_firmware_updater.h"
 #include "src/services/web_server.h"
 #include "src/services/auth_service.h"
 #include "src/services/calendar_service.h"
@@ -34,6 +35,7 @@ protected:
     FakeStorage storage;
     FakeClock clock;
     FakeLog log;
+    FakeFirmwareUpdater firmwareUpdater;
     ConfigService config{storage, log};
     AuthService auth{network, storage, clock, log, "cid", "csecret", "https://redir"};
     CalendarService calendar{network, auth, config, clock, log};
@@ -44,6 +46,13 @@ protected:
     int checkCallbacks = 0;
     int doneCallbacks = 0;
     int undoCallbacks = 0;
+    bool allowOtaStart = true;
+    int otaStartCallbacks = 0;
+    int otaProgressCallbacks = 0;
+    size_t lastOtaWritten = 0;
+    size_t lastOtaTotal = 0;
+    int otaFinishCallbacks = 0;
+    bool lastOtaSuccess = false;
     std::unique_ptr<WebServer> webServer;
 
     void SetUp() override {
@@ -54,8 +63,19 @@ protected:
         cb.onCheckRequested = [this]() { checkCallbacks++; };
         cb.onMarkDone = [this]() { doneCallbacks++; };
         cb.onUndoDone = [this]() { undoCallbacks++; };
+        cb.onOtaStart = [this]() { otaStartCallbacks++; return allowOtaStart; };
+        cb.onOtaProgress = [this](size_t written, size_t total) {
+            otaProgressCallbacks++;
+            lastOtaWritten = written;
+            lastOtaTotal = total;
+        };
+        cb.onOtaFinish = [this](bool success) {
+            otaFinishCallbacks++;
+            lastOtaSuccess = success;
+        };
         webServer = std::make_unique<WebServer>(
-            httpServer, network, config, auth, calendar, stateProvider, cb);
+            httpServer, network, config, auth, calendar, stateProvider,
+            firmwareUpdater, cb);
     }
 };
 
@@ -228,6 +248,81 @@ TEST_F(WebServerTest, GetRootReturnsSetupAndCustomBinsUI) {
     EXPECT_EQ(resp.statusCode, 200);
     EXPECT_NE(resp.body.find("<!DOCTYPE html>"), std::string::npos);
     EXPECT_NE(resp.body.find("/api/config/bins"), std::string::npos);
+    EXPECT_NE(resp.body.find("/api/ota"), std::string::npos);
     EXPECT_NE(resp.body.find("type=\"color\""), std::string::npos);
     EXPECT_NE(resp.body.find("scheduleStatusPoll"), std::string::npos);
+}
+
+TEST_F(WebServerTest, GetStatusIncludesFirmwareVersion) {
+    auto resp = httpServer.simulateRequest("/status", "GET");
+    EXPECT_EQ(resp.statusCode, 200);
+    EXPECT_NE(resp.body.find("\"firmware_version\":\"test-1.0.0 (app0)\""), std::string::npos);
+}
+
+TEST_F(WebServerTest, PostOtaStreamsChunksAndReportsSuccess) {
+    auto resp = httpServer.simulateUpload(
+        "/api/ota", "bindicator.ino.bin", {"chunk1-", "chunk2"}, 13);
+
+    EXPECT_EQ(resp.statusCode, 200);
+    EXPECT_NE(resp.body.find("\"ok\":true"), std::string::npos);
+    EXPECT_NE(resp.body.find("\"bytes\":13"), std::string::npos);
+    EXPECT_EQ(firmwareUpdater.beginCount, 1);
+    EXPECT_EQ(firmwareUpdater.lastExpectedSize, 13u);
+    EXPECT_EQ(firmwareUpdater.endCount, 1);
+    EXPECT_EQ(firmwareUpdater.abortCount, 0);
+    std::string written(firmwareUpdater.writtenBytes.begin(), firmwareUpdater.writtenBytes.end());
+    EXPECT_EQ(written, "chunk1-chunk2");
+    EXPECT_EQ(otaStartCallbacks, 1);
+    EXPECT_GE(otaProgressCallbacks, 3);  // start(0) + 2 chunks
+    EXPECT_EQ(lastOtaWritten, 13u);
+    EXPECT_EQ(lastOtaTotal, 13u);
+    EXPECT_EQ(otaFinishCallbacks, 1);
+    EXPECT_TRUE(lastOtaSuccess);
+}
+
+TEST_F(WebServerTest, PostOtaRejectsMissingFile) {
+    auto resp = httpServer.simulateRequest("/api/ota", "POST");
+    EXPECT_EQ(resp.statusCode, 400);
+    EXPECT_NE(resp.body.find("\"ok\":false"), std::string::npos);
+    EXPECT_EQ(firmwareUpdater.beginCount, 0);
+}
+
+TEST_F(WebServerTest, PostOtaRejectsEmptyFileAndAborts) {
+    auto resp = httpServer.simulateUpload("/api/ota", "empty.bin", {}, 0);
+    EXPECT_EQ(resp.statusCode, 400);
+    EXPECT_NE(resp.body.find("Empty firmware file"), std::string::npos);
+    EXPECT_EQ(firmwareUpdater.abortCount, 1);
+    EXPECT_EQ(firmwareUpdater.endCount, 0);
+    EXPECT_EQ(otaFinishCallbacks, 1);
+    EXPECT_FALSE(lastOtaSuccess);
+}
+
+TEST_F(WebServerTest, PostOtaReturns503WhenDeviceBusy) {
+    allowOtaStart = false;
+    auto resp = httpServer.simulateUpload("/api/ota", "fw.bin", {"abc"}, 3);
+    EXPECT_EQ(resp.statusCode, 503);
+    EXPECT_EQ(firmwareUpdater.beginCount, 0);
+    EXPECT_EQ(otaFinishCallbacks, 1);
+    EXPECT_FALSE(lastOtaSuccess);
+}
+
+TEST_F(WebServerTest, PostOtaHandlesWriteFailureAndAbortsCleanly) {
+    firmwareUpdater.failOnWrite = true;
+    firmwareUpdater.injectedError = "flash write error";
+    auto resp = httpServer.simulateUpload("/api/ota", "fw.bin", {"abc", "def"}, 6);
+    EXPECT_EQ(resp.statusCode, 500);
+    EXPECT_NE(resp.body.find("flash write error"), std::string::npos);
+    EXPECT_EQ(firmwareUpdater.abortCount, 1);
+    EXPECT_EQ(firmwareUpdater.endCount, 0);
+    EXPECT_EQ(otaFinishCallbacks, 1);
+    EXPECT_FALSE(lastOtaSuccess);
+}
+
+TEST_F(WebServerTest, PostOtaHandlesAbortedUpload) {
+    auto resp = httpServer.simulateUpload("/api/ota", "fw.bin", {"partial"}, 100, true);
+    EXPECT_EQ(resp.statusCode, 400);
+    EXPECT_EQ(firmwareUpdater.abortCount, 1);
+    EXPECT_EQ(firmwareUpdater.endCount, 0);
+    EXPECT_EQ(otaFinishCallbacks, 1);
+    EXPECT_FALSE(lastOtaSuccess);
 }

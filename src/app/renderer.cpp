@@ -15,6 +15,7 @@ const Colour Renderer::ERROR_DOT_YELLOW(255, 255, 0);
 const Colour Renderer::SETUP_YELLOW(255, 200, 0);
 const Colour Renderer::LOADING_WHITE(200, 200, 200);
 const Colour Renderer::COMPLETE_GREEN(0, 255, 0);
+const Colour Renderer::OTA_CYAN(0, 180, 255);
 
 const uint8_t Renderer::exclamation_[8][8] = {
     {2,0,0,0,0,0,0,2},
@@ -65,6 +66,9 @@ void Renderer::update(const StateChange& change) {
 }
 
 void Renderer::render() {
+    if (otaOverlayActive_) {
+        return;
+    }
     uint32_t now = clock_.millis();
     if (!dirty_ && hasRendered_ && (now - lastFrameMs_) < FRAME_INTERVAL_MS) {
         return;
@@ -209,6 +213,77 @@ void Renderer::renderCompleted() {
 
 void Renderer::renderError(const Colour& dotColour) {
     renderBitmapTwoColour(exclamation_, ERROR_RED, dotColour);
+}
+
+void Renderer::renderOtaProgress(size_t written, size_t total) {
+    otaOverlayActive_ = true;
+
+    int litPixels = 0;
+    if (total > 0) {
+        if (written >= total) {
+            litPixels = 64;
+        } else {
+            litPixels = static_cast<int>((static_cast<uint64_t>(written) * 64u) / total);
+            if (written > 0 && litPixels == 0) {
+                litPixels = 1;  // Show immediate feedback once first bytes arrive
+            }
+        }
+        if (litPixels == lastOtaLitPixels_) {
+            return;
+        }
+        lastOtaLitPixels_ = litPixels;
+
+        display_.clear();
+        for (int i = 0; i < litPixels; i++) {
+            display_.setPixel(i % 8, i / 8, OTA_CYAN);
+        }
+        display_.show();
+    } else {
+        // Unknown total size: advance a sweeping row across the 8x8 grid
+        int row = static_cast<int>(otaUnknownStep_ % 8);
+        otaUnknownStep_++;
+        if (row == lastOtaLitPixels_) {
+            return;
+        }
+        lastOtaLitPixels_ = row;
+
+        display_.clear();
+        for (int col = 0; col < 8; col++) {
+            display_.setPixel(col, row, OTA_CYAN);
+        }
+        display_.show();
+    }
+}
+
+void Renderer::renderOtaResult(bool success) {
+    otaOverlayActive_ = true;
+    lastOtaLitPixels_ = -1;
+    display_.clear();
+    if (success) {
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                if (completeImage_[row][col] == 1) {
+                    display_.setPixel(col, row, COMPLETE_GREEN);
+                }
+            }
+        }
+    } else {
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                if (exclamation_[row][col] != 0) {
+                    display_.setPixel(col, row, ERROR_RED);
+                }
+            }
+        }
+    }
+    display_.show();
+}
+
+void Renderer::clearOtaOverride() {
+    otaOverlayActive_ = false;
+    lastOtaLitPixels_ = -1;
+    otaUnknownStep_ = 0;
+    dirty_ = true;
 }
 
 }  // namespace bindicator

@@ -1,5 +1,5 @@
 // ABOUTME: Non-blocking localhost POSIX TCP HTTP server for the desktop simulator
-// ABOUTME: Dispatches HTTP/1.1 requests to registered WebServer RouteHandlers
+// ABOUTME: Dispatches HTTP/1.1 requests and multipart uploads to WebServer handlers
 #include "sim_http_server.h"
 #include "src/services/url_utils.h"
 #include <arpa/inet.h>
@@ -27,6 +27,12 @@ SimHttpServer::~SimHttpServer() {
 void SimHttpServer::on(const std::string& path, const std::string& method,
                         RouteHandler handler) {
     routes_.push_back({path, method, std::move(handler)});
+}
+
+void SimHttpServer::onUpload(const std::string& path, const std::string& method,
+                             RouteHandler finishHandler,
+                             UploadHandler uploadHandler) {
+    uploadRoutes_.push_back({path, method, std::move(finishHandler), std::move(uploadHandler)});
 }
 
 void SimHttpServer::begin(uint16_t port) {
@@ -72,7 +78,7 @@ void SimHttpServer::begin(uint16_t port) {
 
     log_.info("SimHttpServer",
               ("Listening on http://127.0.0.1:" + std::to_string(port_) +
-               " (" + std::to_string(routes_.size()) + " routes)").c_str());
+               " (" + std::to_string(routes_.size() + uploadRoutes_.size()) + " routes)").c_str());
 }
 
 void SimHttpServer::handleClient() {
@@ -96,13 +102,88 @@ static std::string statusReason(int code) {
         case 302: return "Found";
         case 400: return "Bad Request";
         case 404: return "Not Found";
+        case 409: return "Conflict";
         case 500: return "Internal Server Error";
+        case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable";
         default:  return "OK";
     }
 }
 
+static std::string toLowerCopy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+static std::string findHeaderInsensitive(const Headers& headers, const std::string& lowerName) {
+    for (const auto& kv : headers) {
+        if (toLowerCopy(kv.first) == lowerName) {
+            return kv.second;
+        }
+    }
+    return "";
+}
+
+static bool extractMultipartFile(const std::string& body,
+                                 const std::string& contentType,
+                                 std::string& filenameOut,
+                                 std::string& payloadOut) {
+    std::string lowerCt = toLowerCopy(contentType);
+    auto bPos = lowerCt.find("boundary=");
+    if (bPos == std::string::npos) {
+        return false;
+    }
+
+    std::string boundary = contentType.substr(bPos + 9);
+    auto semi = boundary.find(';');
+    if (semi != std::string::npos) boundary = boundary.substr(0, semi);
+    while (!boundary.empty() && (boundary.front() == ' ' || boundary.front() == '"')) {
+        boundary.erase(boundary.begin());
+    }
+    while (!boundary.empty() && (boundary.back() == ' ' || boundary.back() == '"' || boundary.back() == '\r')) {
+        boundary.pop_back();
+    }
+    if (boundary.empty()) return false;
+
+    std::string delim = "--" + boundary;
+    size_t partStart = body.find(delim);
+    if (partStart == std::string::npos) return false;
+
+    while (partStart != std::string::npos) {
+        partStart += delim.size();
+        if (partStart + 2 <= body.size() && body.compare(partStart, 2, "--") == 0) {
+            break;  // End boundary
+        }
+        if (partStart + 2 <= body.size() && body.compare(partStart, 2, "\r\n") == 0) {
+            partStart += 2;
+        }
+        size_t partHeaderEnd = body.find("\r\n\r\n", partStart);
+        if (partHeaderEnd == std::string::npos) break;
+
+        std::string partHeaders = body.substr(partStart, partHeaderEnd - partStart);
+        size_t dataStart = partHeaderEnd + 4;
+        size_t nextBoundary = body.find("\r\n" + delim, dataStart);
+        if (nextBoundary == std::string::npos) break;
+
+        auto fnPos = partHeaders.find("filename=\"");
+        if (fnPos != std::string::npos) {
+            size_t fnStart = fnPos + 10;
+            size_t fnEnd = partHeaders.find('"', fnStart);
+            if (fnEnd != std::string::npos) {
+                filenameOut = partHeaders.substr(fnStart, fnEnd - fnStart);
+            }
+            payloadOut = body.substr(dataStart, nextBoundary - dataStart);
+            return true;
+        }
+
+        partStart = nextBoundary + 2;
+    }
+    return false;
+}
+
 void SimHttpServer::serveClient(int clientFd) {
-    // Set short read timeout so a stalled client can't hang the main loop
+    // Short initial timeout while reading headers
     timeval tv{};
     tv.tv_sec = 0;
     tv.tv_usec = 200000;  // 200ms
@@ -112,8 +193,72 @@ void SimHttpServer::serveClient(int clientFd) {
     char buf[4096];
     size_t headerEnd = std::string::npos;
     size_t contentLength = 0;
+    size_t maxTotalBytes = 65536;
+    const UploadRoute* matchedUpload = nullptr;
 
-    while (raw.size() < 65536) {
+    HttpRequest req;
+
+    auto parseHeaders = [&](const std::string& headersPart) -> bool {
+        std::istringstream iss(headersPart);
+        std::string requestLine;
+        if (!std::getline(iss, requestLine)) return false;
+        if (!requestLine.empty() && requestLine.back() == '\r') requestLine.pop_back();
+
+        std::string target;
+        {
+            std::istringstream rl(requestLine);
+            rl >> req.method >> target;
+        }
+
+        auto qPos = target.find('?');
+        if (qPos != std::string::npos) {
+            req.path = target.substr(0, qPos);
+            std::string query = target.substr(qPos + 1);
+            size_t pos = 0;
+            while (pos < query.size()) {
+                size_t amp = query.find('&', pos);
+                std::string pair = query.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
+                auto eq = pair.find('=');
+                if (eq != std::string::npos) {
+                    req.params[url_utils::decode(pair.substr(0, eq))] =
+                        url_utils::decode(pair.substr(eq + 1));
+                }
+                pos = (amp == std::string::npos) ? query.size() : amp + 1;
+            }
+        } else {
+            req.path = target;
+        }
+
+        std::string line;
+        while (std::getline(iss, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            auto colon = line.find(':');
+            if (colon != std::string::npos) {
+                std::string key = line.substr(0, colon);
+                std::string val = line.substr(colon + 1);
+                while (!val.empty() && val.front() == ' ') val.erase(val.begin());
+                req.headers[key] = val;
+                if (toLowerCopy(key) == "content-length") {
+                    contentLength = static_cast<size_t>(std::strtoul(val.c_str(), nullptr, 10));
+                }
+            }
+        }
+
+        for (const auto& route : uploadRoutes_) {
+            if (route.path == req.path && route.method == req.method) {
+                matchedUpload = &route;
+                maxTotalBytes = 4u * 1024u * 1024u;  // 4 MB for simulated firmware uploads
+                timeval uploadTv{};
+                uploadTv.tv_sec = 5;
+                uploadTv.tv_usec = 0;
+                setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &uploadTv, sizeof(uploadTv));
+                break;
+            }
+        }
+        return true;
+    };
+
+    while (raw.size() < maxTotalBytes) {
         ssize_t n = recv(clientFd, buf, sizeof(buf), 0);
         if (n <= 0) break;
         raw.append(buf, static_cast<size_t>(n));
@@ -121,22 +266,7 @@ void SimHttpServer::serveClient(int clientFd) {
         if (headerEnd == std::string::npos) {
             headerEnd = raw.find("\r\n\r\n");
             if (headerEnd != std::string::npos) {
-                std::string headersPart = raw.substr(0, headerEnd);
-                std::istringstream hss(headersPart);
-                std::string line;
-                std::getline(hss, line);  // request line
-                while (std::getline(hss, line)) {
-                    auto colon = line.find(':');
-                    if (colon != std::string::npos) {
-                        std::string k = line.substr(0, colon);
-                        std::transform(k.begin(), k.end(), k.begin(),
-                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        if (k == "content-length") {
-                            std::string v = line.substr(colon + 1);
-                            contentLength = static_cast<size_t>(std::strtoul(v.c_str(), nullptr, 10));
-                        }
-                    }
-                }
+                if (!parseHeaders(raw.substr(0, headerEnd))) return;
             }
         }
         if (headerEnd != std::string::npos &&
@@ -147,57 +277,63 @@ void SimHttpServer::serveClient(int clientFd) {
 
     if (headerEnd == std::string::npos) return;
 
-    HttpRequest req;
-    std::string headersPart = raw.substr(0, headerEnd);
-    req.body = raw.substr(headerEnd + 4, contentLength);
-
-    std::istringstream iss(headersPart);
-    std::string requestLine;
-    if (!std::getline(iss, requestLine)) return;
-    if (!requestLine.empty() && requestLine.back() == '\r') requestLine.pop_back();
-
-    std::string target;
-    {
-        std::istringstream rl(requestLine);
-        rl >> req.method >> target;
-    }
-
-    auto qPos = target.find('?');
-    if (qPos != std::string::npos) {
-        req.path = target.substr(0, qPos);
-        std::string query = target.substr(qPos + 1);
-        size_t pos = 0;
-        while (pos < query.size()) {
-            size_t amp = query.find('&', pos);
-            std::string pair = query.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
-            auto eq = pair.find('=');
-            if (eq != std::string::npos) {
-                req.params[url_utils::decode(pair.substr(0, eq))] =
-                    url_utils::decode(pair.substr(eq + 1));
-            }
-            pos = (amp == std::string::npos) ? query.size() : amp + 1;
-        }
-    } else {
-        req.path = target;
-    }
-
-    std::string line;
-    while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        auto colon = line.find(':');
-        if (colon != std::string::npos) {
-            std::string key = line.substr(0, colon);
-            std::string val = line.substr(colon + 1);
-            while (!val.empty() && val.front() == ' ') val.erase(val.begin());
-            req.headers[key] = val;
-        }
-    }
-
+    std::string body = raw.substr(headerEnd + 4, contentLength);
     HttpResponse resp{404, R"({"error":"not found"})", "application/json"};
-    for (const auto& route : routes_) {
-        if (route.path == req.path && route.method == req.method) {
-            resp = route.handler(req);
-            break;
+
+    if (matchedUpload) {
+        std::string filename = "firmware.bin";
+        std::string payload;
+        std::string contentType = findHeaderInsensitive(req.headers, "content-type");
+        bool hasMultipart = extractMultipartFile(body, contentType, filename, payload);
+        bool truncated = (contentLength > 0 && raw.size() < headerEnd + 4 + contentLength);
+
+        if (hasMultipart || (!body.empty() && toLowerCopy(contentType).find("multipart/form-data") == std::string::npos)) {
+            if (!hasMultipart) {
+                payload = body;
+            }
+            size_t expectedSize = payload.size();
+            std::string fwSizeHdr = findHeaderInsensitive(req.headers, "x-firmware-size");
+            if (!fwSizeHdr.empty()) {
+                expectedSize = static_cast<size_t>(std::strtoul(fwSizeHdr.c_str(), nullptr, 10));
+            }
+
+            UploadChunk startChunk;
+            startChunk.phase = UploadPhase::START;
+            startChunk.filename = filename;
+            startChunk.contentLength = expectedSize;
+            matchedUpload->uploadHandler(startChunk);
+
+            size_t offset = 0;
+            const size_t kChunkSize = 4096;
+            while (offset < payload.size()) {
+                size_t len = std::min(kChunkSize, payload.size() - offset);
+                UploadChunk writeChunk;
+                writeChunk.phase = UploadPhase::WRITE;
+                writeChunk.filename = filename;
+                writeChunk.data = reinterpret_cast<const uint8_t*>(payload.data() + offset);
+                writeChunk.length = len;
+                writeChunk.totalBytesReceived = offset + len;
+                writeChunk.contentLength = expectedSize;
+                matchedUpload->uploadHandler(writeChunk);
+                offset += len;
+            }
+
+            UploadChunk endChunk;
+            endChunk.phase = truncated ? UploadPhase::ABORTED : UploadPhase::END;
+            endChunk.filename = filename;
+            endChunk.totalBytesReceived = offset;
+            endChunk.contentLength = expectedSize;
+            matchedUpload->uploadHandler(endChunk);
+        }
+
+        resp = matchedUpload->finishHandler(req);
+    } else {
+        req.body = body;
+        for (const auto& route : routes_) {
+            if (route.path == req.path && route.method == req.method) {
+                resp = route.handler(req);
+                break;
+            }
         }
     }
 

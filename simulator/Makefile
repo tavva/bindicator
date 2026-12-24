@@ -13,7 +13,8 @@ PLATFORM_SRCS = platform_simulator/sim_display.cpp \
                 platform_simulator/sim_input.cpp \
                 platform_simulator/sim_clock.cpp \
                 platform_simulator/sim_task_runner.cpp \
-                platform_simulator/sim_log.cpp
+                platform_simulator/sim_log.cpp \
+                platform_simulator/sim_firmware_updater.cpp
 
 # Services sources (from parent src/services directory)
 SERVICES_SRCS = ../src/services/config_service.cpp \

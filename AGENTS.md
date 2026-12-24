@@ -15,7 +15,7 @@ Bindicator's tickets live in Macro, not Linear. Use the `macro` MCP server to fi
 ## Hardware Platform
 
 - **Target**: ESP32 (specifically ESP32-S3)
-- **Board FQBN**: `esp32:esp32:esp32s3:CDCOnBoot=cdc`
+- **Board FQBN**: `esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=no_fs` (2 MB × 2 dual OTA slots, NVS preserved at `0x9000`)
 - **Default Port**: `/dev/cu.usbmodem2101`
 - **Build System**: Arduino CLI via Makefile
 - **Libraries**: `Adafruit NeoPixel`, `ArduinoJson` (v7)
@@ -29,6 +29,8 @@ make                # Build and upload firmware to device
 make compile        # Build only (no upload)
 make nocache        # Clean build and upload
 make just-upload    # Upload existing build without recompiling
+make ota            # Build and upload firmware over Wi-Fi to http://bindicator.local/api/ota (override with OTA_HOST=...)
+make ota-upload     # Upload existing OTA build over Wi-Fi without recompiling
 make monitor        # Open serial monitor (auto-reconnects)
 make update         # Update Arduino platform packages
 make simulator      # Build native desktop simulator (ncurses UI + localhost HTTP server)
@@ -96,7 +98,8 @@ Pure abstract classes defining hardware contracts. No implementation, no state.
 
 - **Display** — pixel buffer for an 8x8 LED grid (`setPixel`, `clear`, `show`, `setBrightness`)
 - **Network** — WiFi connectivity (`connect`, `startAP`, `stopAP`, `startMDNS`, `getLocalIp`) and HTTP client (`get`, `post`)
-- **HttpServer** — route registration and request handling for the built-in web server
+- **HttpServer** — route registration, streaming uploads (`onUpload`), and request handling for the built-in web server
+- **FirmwareUpdater** — streaming OTA flash writes (`begin`, `write`, `end`, `abort`), build version reporting, reboot, and deferred bootloader rollback confirmation (`markCurrentFirmwareValid`)
 - **Storage** — flat key-value persistence (`getString`, `putString`, `remove`, `clear`)
 - **Input** — button events with debouncing (`poll` returns `NONE`, `SHORT_PRESS`, or `LONG_PRESS`)
 - **Clock** — wall time (`now`, `localNow`, `utcOffsetSeconds`), monotonic time (`millis`), NTP sync, timezone

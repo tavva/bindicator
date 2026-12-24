@@ -13,6 +13,7 @@
 #include "src/platform/task_runner.h"
 #include "src/platform/log.h"
 #include "src/platform/mailbox.h"
+#include "src/platform/firmware_updater.h"
 #include "src/app/calendar_result.h"
 #include "src/app/retry_policy.h"
 #include "src/app/state_change.h"
@@ -40,6 +41,7 @@ public:
         Storage& storage, Input& input, Clock& clock,
         TaskRunner& taskRunner, Log& log,
         Mailbox<CalendarResult>& calendarMailbox,
+        FirmwareUpdater& firmwareUpdater,
         OAuthCredentials credentials = {});
 
     void setup();
@@ -50,6 +52,9 @@ public:
     std::vector<BinType> getDueBins() const;
 
     static const uint32_t CALENDAR_POLL_INTERVAL_MS = 15u * 60u * 1000u;  // 15 minutes
+    static const uint32_t OTA_REBOOT_DELAY_MS = 500u;
+    static const uint32_t OTA_ERROR_DISPLAY_MS = 2000u;
+    static const uint32_t ROLLBACK_CONFIRM_DELAY_MS = 10000u;
 
 private:
     Display& display_;
@@ -61,6 +66,7 @@ private:
     TaskRunner& taskRunner_;
     Log& log_;
     Mailbox<CalendarResult>& calendarMailbox_;
+    FirmwareUpdater& firmwareUpdater_;
     OAuthCredentials credentials_;
 
     // Services — created in setup(), order matters for dependencies
@@ -92,6 +98,16 @@ private:
     bool oauthCompletedPending_ = false;
     bool manualCheckPending_ = false;
 
+    // OTA update & rollback confirmation state
+    bool otaInProgress_ = false;
+    bool rebootPending_ = false;
+    uint32_t rebootAtMs_ = 0;
+    bool otaErrorDisplayActive_ = false;
+    uint32_t otaErrorClearAtMs_ = 0;
+    bool firmwareValidated_ = false;
+    bool healthyTimerActive_ = false;
+    uint32_t healthySinceMs_ = 0;
+
     void startCalendarTask();
     void notifyRenderer(BindicatorState oldState);
     void ensureAPStarted();
@@ -101,6 +117,7 @@ private:
     void handleCalendarResult(const CalendarResult& result);
     void handleWifiMonitoring();
     void handlePeriodicPollingAndRetries();
+    void handleFirmwareValidation();
 };
 
 }  // namespace bindicator

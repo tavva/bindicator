@@ -15,6 +15,9 @@ public:
 
     void on(const std::string& path, const std::string& method,
             RouteHandler handler) override;
+    void onUpload(const std::string& path, const std::string& method,
+                  RouteHandler finishHandler,
+                  UploadHandler uploadHandler) override;
     void handleClient() override;
     void begin(uint16_t port = 80) override;
 
@@ -32,7 +35,15 @@ private:
         RouteHandler handler;
     };
 
+    struct UploadRoute {
+        std::string path;
+        std::string method;
+        RouteHandler finishHandler;
+        UploadHandler uploadHandler;
+    };
+
     std::vector<Route> routes_;
+    std::vector<UploadRoute> uploadRoutes_;
 
     void serveClient(int clientFd);
 };

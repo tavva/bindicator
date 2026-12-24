@@ -18,6 +18,11 @@ public:
     void update(const StateChange& change);
     void render();
 
+    // Direct LED feedback during OTA firmware updates (overrides normal render until cleared)
+    void renderOtaProgress(size_t written, size_t total);
+    void renderOtaResult(bool success);
+    void clearOtaOverride();
+
 private:
     Display& display_;
     Clock& clock_;
@@ -34,6 +39,11 @@ private:
     bool dirty_ = true;
     int currentBinIndex_ = 0;
 
+    // OTA overlay state
+    bool otaOverlayActive_ = false;
+    int lastOtaLitPixels_ = -1;
+    uint32_t otaUnknownStep_ = 0;
+
     static const uint32_t FRAME_INTERVAL_MS = 33;          // ~30 FPS cap
     static const uint32_t LOADING_STEP_INTERVAL_MS = 80;   // 24 steps = ~1.92s/rev
     static const uint32_t PULSE_PERIOD_MS = 3000;          // 3-second pulse
@@ -46,6 +56,7 @@ private:
     static const Colour SETUP_YELLOW;
     static const Colour LOADING_WHITE;
     static const Colour COMPLETE_GREEN;
+    static const Colour OTA_CYAN;
 
     // Bitmap data (right-side-up; hardware mounting rotation lives in Esp32Display)
     static const uint8_t exclamation_[8][8];

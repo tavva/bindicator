@@ -8,11 +8,13 @@ App::App(Display& display, Network& network, HttpServer& httpServer,
          Storage& storage, Input& input, Clock& clock,
          TaskRunner& taskRunner, Log& log,
          Mailbox<CalendarResult>& calendarMailbox,
+         FirmwareUpdater& firmwareUpdater,
          OAuthCredentials credentials)
     : display_(display), network_(network), httpServer_(httpServer),
       storage_(storage), input_(input), clock_(clock),
       taskRunner_(taskRunner), log_(log),
-      calendarMailbox_(calendarMailbox), credentials_(std::move(credentials)) {}
+      calendarMailbox_(calendarMailbox), firmwareUpdater_(firmwareUpdater),
+      credentials_(std::move(credentials)) {}
 
 void App::setup() {
     // 1. Create ConfigService, apply timezone to clock
@@ -92,10 +94,39 @@ void App::setup() {
             }
         }
     };
+    callbacks.onOtaStart = [this]() -> bool {
+        if (otaInProgress_ || calendarCheckInFlight_.load()) {
+            return false;
+        }
+        otaInProgress_ = true;
+        otaErrorDisplayActive_ = false;
+        return true;
+    };
+    callbacks.onOtaProgress = [this](size_t written, size_t total) {
+        if (renderer_) {
+            renderer_->renderOtaProgress(written, total);
+        }
+    };
+    callbacks.onOtaFinish = [this](bool success) {
+        if (success) {
+            if (renderer_) {
+                renderer_->renderOtaResult(true);
+            }
+            rebootPending_ = true;
+            rebootAtMs_ = clock_.millis() + OTA_REBOOT_DELAY_MS;
+        } else {
+            otaInProgress_ = false;
+            if (renderer_) {
+                renderer_->renderOtaResult(false);
+            }
+            otaErrorDisplayActive_ = true;
+            otaErrorClearAtMs_ = clock_.millis() + OTA_ERROR_DISPLAY_MS;
+        }
+    };
 
     webServer_ = std::make_unique<WebServer>(
         httpServer_, network_, *config_, *auth_, *calendar_, *bindicator_,
-        std::move(callbacks));
+        firmwareUpdater_, std::move(callbacks));
     httpServer_.begin();
 
     // 7. Create Renderer and push initial state
@@ -110,22 +141,40 @@ void App::setup() {
 }
 
 void App::loop() {
+    // 0. Handle delayed reboot after a successful OTA update
+    if (rebootPending_) {
+        if (static_cast<int32_t>(clock_.millis() - rebootAtMs_) >= 0) {
+            rebootPending_ = false;
+            otaInProgress_ = false;
+            firmwareUpdater_.reboot();
+            renderer_->clearOtaOverride();
+        }
+        return;
+    }
+
+    // Clear temporary red OTA error flash after timeout
+    if (otaErrorDisplayActive_ &&
+        static_cast<int32_t>(clock_.millis() - otaErrorClearAtMs_) >= 0) {
+        otaErrorDisplayActive_ = false;
+        renderer_->clearOtaOverride();
+    }
+
     // 1. Poll physical button input
     handleButtonEvent(input_.poll());
 
     // 2. Process any pending config/OAuth changes triggered from WebServer
     handlePendingWebActions();
 
-    // 3. Read calendar mailbox for results (ignore while in SETUP)
+    // 3. Read calendar mailbox for results (ignore while in SETUP or OTA)
     CalendarResult result;
     if (calendarMailbox_.receive(result, 0)) {
-        if (bindicator_->getState() != BindicatorState::SETUP) {
+        if (bindicator_->getState() != BindicatorState::SETUP && !otaInProgress_) {
             handleCalendarResult(result);
         }
     }
 
     // 4. Check reset hour while COMPLETED
-    if (bindicator_->shouldReset()) {
+    if (!otaInProgress_ && bindicator_->shouldReset()) {
         BindicatorState old = bindicator_->getState();
         bindicator_->transitionTo(BindicatorState::LOADING);
         notifyRenderer(old);
@@ -135,14 +184,19 @@ void App::loop() {
     // 5. Monitor WiFi connectivity and handle recovery/reconnection
     handleWifiMonitoring();
 
-    // 6. Periodic calendar polling & API/WiFi error backoff retries
-    handlePeriodicPollingAndRetries();
+    // 6. Periodic calendar polling & API/WiFi error backoff retries (paused during OTA)
+    if (!otaInProgress_) {
+        handlePeriodicPollingAndRetries();
+    }
 
     // 7. Serve incoming HTTP requests
     httpServer_.handleClient();
 
     // 8. Drive LED renderer (throttled internally to ~30 FPS)
     renderer_->render();
+
+    // 9. Confirm newly flashed OTA image valid after sustained healthy uptime
+    handleFirmwareValidation();
 }
 
 BindicatorState App::getState() const {
@@ -357,6 +411,9 @@ void App::handlePeriodicPollingAndRetries() {
 }
 
 void App::startCalendarTask() {
+    if (otaInProgress_) {
+        return;
+    }
     bool expected = false;
     if (!calendarCheckInFlight_.compare_exchange_strong(expected, true)) {
         return;  // Already a calendar check running
@@ -393,6 +450,30 @@ void App::ensureAPStopped() {
     if (apActive_) {
         network_.stopAP();
         apActive_ = false;
+    }
+}
+
+void App::handleFirmwareValidation() {
+    if (firmwareValidated_) {
+        return;
+    }
+
+    bool healthy = config_->isConfigured() ? network_.isConnected() : apActive_;
+    if (!healthy) {
+        healthyTimerActive_ = false;
+        return;
+    }
+
+    uint32_t now = clock_.millis();
+    if (!healthyTimerActive_) {
+        healthyTimerActive_ = true;
+        healthySinceMs_ = now;
+        return;
+    }
+
+    if ((now - healthySinceMs_) >= ROLLBACK_CONFIRM_DELAY_MS) {
+        firmwareValidated_ = true;
+        firmwareUpdater_.markCurrentFirmwareValid();
     }
 }
 

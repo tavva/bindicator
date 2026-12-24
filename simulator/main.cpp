@@ -13,6 +13,7 @@
 #include "platform_simulator/sim_clock.h"
 #include "platform_simulator/sim_task_runner.h"
 #include "platform_simulator/sim_log.h"
+#include "platform_simulator/sim_firmware_updater.h"
 #include "src/platform/mailbox.h"
 #include "src/app/app.h"
 #include "src/app/calendar_result.h"
@@ -66,6 +67,7 @@ int main() {
     bindicator::SimStorage simStorage;
     bindicator::SimClock simClock;
     bindicator::SimTaskRunner simTaskRunner;
+    bindicator::SimFirmwareUpdater simFirmwareUpdater(simLog);
     bindicator::Mailbox<bindicator::CalendarResult> calendarMailbox(4);
 
     simDisplay.initScreen();
@@ -75,7 +77,7 @@ int main() {
 
     bindicator::App app(simDisplay, simNetwork, simHttpServer, simStorage,
                         simInput, simClock, simTaskRunner, simLog,
-                        calendarMailbox, loadCredentials());
+                        calendarMailbox, simFirmwareUpdater, loadCredentials());
 
     app.setup();
 

@@ -10,6 +10,7 @@
 #include "fakes/fake_task_runner.h"
 #include "fakes/fake_log.h"
 #include "fakes/fake_mailbox.h"
+#include "fakes/fake_firmware_updater.h"
 #include "src/app/calendar_result.h"
 #include "src/app/app.h"
 
@@ -25,11 +26,12 @@ protected:
     FakeClock clock;
     FakeTaskRunner taskRunner;
     FakeLog log;
+    FakeFirmwareUpdater firmwareUpdater;
     Mailbox<CalendarResult> calendarMailbox{4};
 
     App createApp() {
         return App(display, network, httpServer, storage, input, clock,
-                   taskRunner, log, calendarMailbox,
+                   taskRunner, log, calendarMailbox, firmwareUpdater,
                    {"test-cid", "test-secret", "https://redir.example"});
     }
 
@@ -366,4 +368,123 @@ TEST_F(AppTest, CompletingOAuthInSetupExitsSetupAndChecksCalendar) {
     taskRunner.runAllTasks();
     app.loop();
     EXPECT_EQ(app.getState(), BindicatorState::IDLE);
+}
+
+TEST_F(AppTest, OtaUploadSucceedsAndRebootsAfterDelay) {
+    configureFullSetup();
+    enqueueTokenRefresh();
+    enqueueCalendarResponse(calendarResponseWithBins({}));
+
+    auto app = createApp();
+    app.setup();
+    taskRunner.runAllTasks();
+    app.loop();  // -> IDLE
+
+    auto resp = httpServer.simulateUpload(
+        "/api/ota", "bindicator.ino.bin", {"abcd", "efgh"}, 8);
+    EXPECT_EQ(resp.statusCode, 200);
+    EXPECT_EQ(firmwareUpdater.rebootCount, 0);
+
+    // Before reboot delay, reboot is not triggered and calendar polling stays paused
+    clock.advanceMs(App::OTA_REBOOT_DELAY_MS - 100);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.rebootCount, 0);
+    EXPECT_TRUE(taskRunner.tasks.empty());
+
+    // After reboot delay, reboot is triggered once
+    clock.advanceMs(150);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.rebootCount, 1);
+}
+
+TEST_F(AppTest, OtaUploadRejectedWhileCalendarCheckInFlight) {
+    configureFullSetup();
+    auto app = createApp();
+    app.setup();  // Spawns initial calendar task (not yet run -> in flight)
+
+    auto resp = httpServer.simulateUpload("/api/ota", "fw.bin", {"abcd"}, 4);
+    EXPECT_EQ(resp.statusCode, 503);
+    EXPECT_EQ(firmwareUpdater.beginCount, 0);
+    EXPECT_EQ(firmwareUpdater.rebootCount, 0);
+}
+
+TEST_F(AppTest, OtaUploadFailureDoesNotRebootAndResumesOperation) {
+    configureFullSetup();
+    enqueueTokenRefresh();
+    enqueueCalendarResponse(calendarResponseWithBins({}));
+
+    auto app = createApp();
+    app.setup();
+    taskRunner.runAllTasks();
+    app.loop();  // -> IDLE
+
+    firmwareUpdater.failOnWrite = true;
+    auto resp = httpServer.simulateUpload("/api/ota", "fw.bin", {"bad"}, 3);
+    EXPECT_EQ(resp.statusCode, 500);
+    EXPECT_EQ(firmwareUpdater.rebootCount, 0);
+
+    // Advance past error display timeout and periodic poll interval
+    clock.advanceMs(App::OTA_ERROR_DISPLAY_MS + 100);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.rebootCount, 0);
+
+    clock.advanceMs(App::CALENDAR_POLL_INTERVAL_MS);
+    app.loop();
+    EXPECT_FALSE(taskRunner.tasks.empty());  // Periodic polling resumed
+}
+
+TEST_F(AppTest, DeferredRollbackConfirmsAfterSustainedHealthyWifi) {
+    configureFullSetup();
+    enqueueTokenRefresh();
+    enqueueCalendarResponse(calendarResponseWithBins({}));
+
+    auto app = createApp();
+    app.setup();
+    taskRunner.runAllTasks();
+
+    // First healthy loop starts the validation timer
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 0);
+
+    // Still before 10s threshold
+    clock.advanceMs(App::ROLLBACK_CONFIRM_DELAY_MS - 500);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 0);
+
+    // Past 10s threshold -> confirmed exactly once
+    clock.advanceMs(600);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 1);
+
+    clock.advanceMs(App::ROLLBACK_CONFIRM_DELAY_MS);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 1);
+}
+
+TEST_F(AppTest, DeferredRollbackDoesNotConfirmWhileInWifiError) {
+    configureFullSetup();
+    network.connectShouldSucceed = false;
+
+    auto app = createApp();
+    app.setup();
+    EXPECT_EQ(app.getState(), BindicatorState::ERROR_WIFI);
+
+    app.loop();
+    clock.advanceMs(App::ROLLBACK_CONFIRM_DELAY_MS + 5000);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 0);
+}
+
+TEST_F(AppTest, DeferredRollbackConfirmsUnconfiguredSetupModeWhenApIsUp) {
+    auto app = createApp();
+    app.setup();
+    EXPECT_EQ(app.getState(), BindicatorState::SETUP);
+    EXPECT_TRUE(network.apActive);
+
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 0);
+
+    clock.advanceMs(App::ROLLBACK_CONFIRM_DELAY_MS + 100);
+    app.loop();
+    EXPECT_EQ(firmwareUpdater.markValidCount, 1);
 }

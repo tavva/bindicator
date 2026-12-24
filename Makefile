@@ -1,6 +1,8 @@
 CLI?=/opt/homebrew/bin/arduino-cli
 PORT?=/dev/cu.usbmodem2101
-BOARD?=esp32:esp32:esp32s3:CDCOnBoot=cdc
+BOARD?=esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=no_fs
+OTA_HOST?=bindicator.local
+OTA_BUILD_DIR?=build
 SKETCH=$(shell ls *.ino | head -n 1)
 hr=bash -c 'COLS=`tput cols 2>/dev/null || echo 80`;x=1;dots=""; while [ $$x -le $$COLS ]; do dots="$$dots""-"; x=$$(( $$x + 1 )); done; dots=$${dots:0:$$COLS}; echo $$dots;'
 
@@ -29,6 +31,25 @@ just-upload:
 	@echo JUST UPLOADING!
 	@${hr}
 	@${CLI} upload -p $(PORT) --fqbn $(BOARD) $(SKETCH)
+
+ota:
+	@${hr}
+	@echo Building firmware for OTA...
+	@${hr}
+	@${CLI} -v compile --fqbn $(BOARD) --output-dir $(OTA_BUILD_DIR) $(SKETCH)
+	@$(MAKE) ota-upload
+
+ota-upload:
+	@${hr}
+	@echo Uploading firmware over Wi-Fi to http://$(OTA_HOST)/api/ota...
+	@${hr}
+	@BIN="$(OTA_BUILD_DIR)/$(SKETCH).bin"; \
+	if [ ! -f "$$BIN" ]; then echo "Error: $$BIN not found. Run 'make ota' first."; exit 1; fi; \
+	SIZE=$$(stat -f%z "$$BIN" 2>/dev/null || stat -c%s "$$BIN"); \
+	echo "Firmware: $$BIN ($$SIZE bytes)"; \
+	curl --fail-with-body --progress-bar -H "Expect:" -H "X-Firmware-Size: $$SIZE" \
+		-F "firmware=@$$BIN" "http://$(OTA_HOST)/api/ota"; \
+	echo ""
 
 update:
 	@${hr}
@@ -82,4 +103,4 @@ enclosure:
 hooks:
 	git config core.hooksPath .githooks
 
-.PHONY: all compile nocache upload just-upload update list monitor-once monitor simulator sim-run sim-clean test enclosure hooks
+.PHONY: all compile nocache upload just-upload ota ota-upload update list monitor-once monitor simulator sim-run sim-clean test enclosure hooks
