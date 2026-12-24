@@ -141,7 +141,7 @@ BIN_PATTERN = [
 
 
 def pixels(mats):
-    """Emissive LED squares sitting inside the black light guide cells behind the open front window."""
+    """Emissive LED squares on the board behind the open front window."""
     for j, row in enumerate(BIN_PATTERN):
         for i, ch in enumerate(row):
             if ch != "#":
@@ -218,7 +218,6 @@ def mats():
         "metal": material("metal", (0.72, 0.72, 0.74), rough=0.25),
         "pcb": material("pcb", (0.02, 0.03, 0.05), rough=0.4),
         "cable": material("cable", (0.14, 0.14, 0.15), rough=0.5),
-        "guide": material("guide", (0.02, 0.02, 0.02), rough=0.7),
         "led": material("led", (0.1, 0.6, 0.2), emission=(0.05, 1.0, 0.2), strength=8),
     }
 
@@ -233,7 +232,6 @@ def shot_hero():
     scene = reset()
     m = mats()
     import_stl("bindicator_case", m["shell"])
-    import_stl("light_guide", m["guide"])
     import_stl("wall_plate", m["plate"])
     button(m, include_body=False)
     board_and_cable(m, include_pcb=True)
@@ -259,8 +257,7 @@ def shot_section():
     m = mats()
     body = import_stl("bindicator_case", m["shell"])
     plate = import_stl("wall_plate", m["plate"])
-    guide = import_stl("light_guide", m["guide"])
-    for ob in (body, plate, guide):
+    for ob in (body, plate):
         cut_top_half(ob)
     button(m, include_body=True)
     board_and_cable(m, include_pcb=True)
@@ -273,8 +270,7 @@ def shot_exploded():
     scene = reset()
     m = mats()
     import_stl("bindicator_case", m["shell"])
-    import_stl("light_guide", m["guide"], offset=(0, 0, 42))
-    import_stl("board_clip", m["clip"], offset=(0, 0, 56))
+    import_stl("board_clip", m["clip"], offset=(0, 0, 42))
     import_stl("wall_plate", m["plate"], offset=(0, 0, 52))
     button(m, include_body=False)
     lights(scene, with_wall=False)

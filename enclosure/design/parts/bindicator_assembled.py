@@ -2,7 +2,7 @@
 # ABOUTME: The pull_apart slider separates the pieces towards the wall to show the inside.
 from nurb import *
 from system import (
-    BOARD, BOARD_BACK, BOARD_CX, BOARD_CY, BOARD_FRONT, CLIP_Y0, CLIP_POST_Z, D, GRID_FRONT, H, span_box,
+    BOARD, BOARD_BACK, BOARD_CX, BOARD_CY, BOARD_FRONT, CLIP_Y0, CLIP_POST_Z, D, H, span_box,
 )
 
 BUTTON_X = 18.0             # matches the case's button_x
@@ -72,7 +72,6 @@ def bindicator_assembled(pull_apart=0.0):
     upright = Rot(0, 0, 180) * Rot(90, 0, 0)
 
     case = use("bindicator_case")
-    guide = Pos(BOARD_CX, BOARD_CY, GRID_FRONT + pull_apart) * use("light_guide")
 
     # Fitted, the clip bends until its feet rest on the board, so it is drawn without its squeeze.
     clip = use("board_clip", board_squeeze=0.0)
@@ -85,7 +84,6 @@ def bindicator_assembled(pull_apart=0.0):
     board_shift = Pos(0, 0, 1.5 * pull_apart)
     return [
         upright * case,
-        upright * guide,
         upright * clip,
         upright * plate,
         obstacle(upright * board_shift * display_board(), name="the display board"),

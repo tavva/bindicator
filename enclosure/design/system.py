@@ -1,4 +1,4 @@
-# ABOUTME: Sizes and helpers shared by the Bindicator case, wall plate, light guide and board clip.
+# ABOUTME: Sizes and helpers shared by the Bindicator case, wall plate and board clip.
 # ABOUTME: Case coordinates: front face Z=0, wall at Z=D, Y up in use, +X is left seen from the front.
 from nurb import *
 
@@ -9,20 +9,14 @@ D = 35.0  # case depth, wall to front face
 CORNER_R = 6.0  # corner radius of the case seen from the front
 WALL = 2.4  # case wall thickness
 
-# Display board (Waveshare ESP32-S3-Matrix)
+# Display board (Waveshare ESP32-S3-Matrix), seated directly behind the front wall
 BOARD = 25.0  # board width and height
 BOARD_T = 1.6  # board thickness
 BOARD_FIT = 0.25  # gap around each edge of the board
 BOARD_CX = 17.0  # display centre, distance left of the case centre
 BOARD_CY = H / 2
-BEZEL_T = 1.0  # thickness of the front rim that holds the light guide in
-GRID_DEPTH = 3.6  # depth of the light guide's cells
-LED_GAP = 1.0  # gap between the light guide's cells and the board
-GUIDE_FIT = 0.15  # gap around each edge of the light guide in its pocket
 
-GRID_FRONT = BEZEL_T
-GRID_BACK = GRID_FRONT + GRID_DEPTH
-BOARD_FRONT = GRID_BACK + LED_GAP
+BOARD_FRONT = WALL
 BOARD_BACK = BOARD_FRONT + BOARD_T
 
 # Clip that holds the top of the board

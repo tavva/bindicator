@@ -1,8 +1,8 @@
 # Bindicator wall-mounted enclosure
 
-A 76 × 42 × 35 mm landscape wall-mounted enclosure. The 8×8 LED matrix sits on the left behind an open front bezel window and black pixel grid, the 16 mm black push-fit button sits on the right on the front face (pressing straight into the wall), and a straight USB-C cable plugs cleanly into the bottom edge under the display. Because the display window is open, the body can be printed in any filament colour (and you can drop in a thin white/frosted diffuser square later if you want).
+A 76 × 42 × 35 mm landscape wall-mounted enclosure. The 8×8 LED matrix sits on the left directly behind a 45° bevelled open front window for wide viewing angles, the 16 mm black push-fit button sits on the right on the front face (pressing straight into the wall), and a straight USB-C cable plugs cleanly into the bottom edge under the display. Because the display window is open, the body can be printed in any filament colour.
 
-Four printed parts assemble with no screws and no supports. A recessed slide-on wall plate mounts flat to the wall with either a 3M Command strip or two countersunk screws; four 45° flared dovetail wings hook in front of the case’s rear ribs so it cannot pull forward off the wall, and a built-in snap detent clicks it home against upward knocks.
+Three printed parts assemble with no screws and no supports. A recessed slide-on wall plate mounts flat to the wall with either a 3M Command strip or two countersunk screws; four 45° flared dovetail wings hook in front of the case’s rear ribs so it cannot pull forward off the wall, and a built-in snap detent clicks it home against upward knocks.
 
 ![hero](out/renders/hero.png)
 
@@ -10,7 +10,6 @@ Four printed parts assemble with no screws and no supports. A recessed slide-on 
 |---|---|---|---|
 | Case | `out/bindicator_case.stl` | Any | Front face down, no supports |
 | Wall plate | `out/wall_plate.stl` | Any | Wall face down, no supports |
-| Light guide | `out/light_guide.stl` | Black (keeps pixels crisp) | Front face down, no supports |
 | Board clip | `out/board_clip.stl` | Any | Flat on the bed, no supports |
 | Fit test (optional) | `out/bindicator_case_fit_test.stl` | Any | Front face down, no supports |
 
@@ -19,14 +18,12 @@ The fit test is a piece cut from the front of the case, for testing LED alignmen
 ## Assembly
 
 1. **Button:** feed the soldered wires through the right-hand front hole, then push the 16 mm black button straight in from the front until its spring clips catch behind the front wall. Bend the wires sideways at the solder lugs: there is 12 mm between the 20 mm button/lugs and the wall plate.
-2. **Light guide:** drop the black light guide into the left-hand pocket behind the front skin, cells facing the front.
-3. **Board:** solder the button's two wires strictly to the **back** of the board's edge pads (nothing protruding onto the LED face, no pin headers fitted). Tilt the bottom edge of the Waveshare board (USB-C facing **down**) into the two rigid bottom corner pockets, swing the top flat against the light guide, and snap `board_clip` over the two upper catch posts. The clip goes in from the back: shift it about 2 mm towards the button to pass the wall-plate ribs.
-4. **Wall mount:** fix `wall_plate` level to the wall with the snap arm pointing **up** (towards the top of the case), using a centred horizontal 3M Medium Command strip on its flat back (keep the strip clear of the snap arm) or two 3.5 mm (#6) countersunk screws spaced 36 mm apart.
-5. **Mount & power:** hold the body ~6.5 mm above the wall plate, press flush against the wall so the plate's flared wings pass through the gaps between the case ribs, and slide down 6.5 mm until it clicks past the snap detent onto the stops. Plug a standard straight USB-C cable into the bottom cutout under the display. Push firmly straight up 6.5 mm to unclick and remove.
+2. **Board:** solder the button's two wires strictly to the **back** of the board's edge pads (nothing protruding onto the LED face, no pin headers fitted). Tilt the bottom edge of the Waveshare board (USB-C facing **down**) into the two rigid bottom corner pockets, swing the top flat against the inside of the front wall, and snap `board_clip` over the two upper catch posts. The clip goes in from the back: shift it about 2 mm towards the button to pass the wall-plate ribs.
+3. **Wall mount:** fix `wall_plate` level to the wall with the snap arm pointing **up** (towards the top of the case), using a centred horizontal 3M Medium Command strip on its flat back (keep the strip clear of the snap arm) or two 3.5 mm (#6) countersunk screws spaced 36 mm apart.
+4. **Mount & power:** hold the body ~6.5 mm above the wall plate, press flush against the wall so the plate's flared wings pass through the gaps between the case ribs, and slide down 6.5 mm until it clicks past the snap detent onto the stops. Plug a standard straight USB-C cable into the bottom cutout under the display. Push firmly straight up 6.5 mm to unclick and remove.
 
 ## Things to check before printing
 
-- **Light guide slicing (0.4 mm nozzle):** the 0.6 mm grid walls print cleanest with PrusaSlicer's **Arachne** perimeter generator. Check the sliced preview; set the light guide's `grid_wall` slider in nurb to 0.8 if you prefer two full perimeters.
 - **Button fit:** the hole is modelled at 16.2 mm (16 mm cut-out + 0.2 mm print allowance) in the full 2.4 mm front wall. Print the fit test first to confirm the snap-in clips catch cleanly; if they need a thinner wall, lower `button_panel_thickness` (for example to `1.6`) in nurb to cut a support-free inner recess around the hole.
 - **Heat & brightness:** the Waveshare ESP32-S3-Matrix runs warm; three discreet rear vent slots at the top-back edge pair with the bottom USB-C cutout for passive convection. Keep LED brightness modest in firmware (see below) and check warmth with the unit running on the wall, or print in PETG if running bright.
 
