@@ -37,7 +37,7 @@ The fit test is a piece cut from the front of the case, for testing LED alignmen
 
 `bindicator.ino` is configured for the Waveshare ESP32-S3-Matrix:
 - `LED_PIN` is **14** (hardwired to the onboard 8×8 RGB LED matrix).
-- `BUTTON_PIN` is **2** — solder the push button's wires to edge pad **2** and **GND**, either way round (or change `BUTTON_PIN` if you use another free edge pad).
+- `BUTTON_PIN` is **4** — solder the push button's wires to edge pad **4** and **GND**, either way round (or change `BUTTON_PIN` if you use another free edge pad).
 - `BRIGHTNESS` is **20** to keep the matrix cool; tune it using the fit test in your chosen white filament if needed.
 
 ## Changing the design

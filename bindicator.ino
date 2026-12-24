@@ -21,7 +21,7 @@
 // Hardware configuration (Waveshare ESP32-S3-Matrix)
 #define LED_PIN 14
 #define LED_COUNT 64
-#define BUTTON_PIN 2
+#define BUTTON_PIN 4
 // Keep brightness low to prevent overheating (per Waveshare ESP32-S3-Matrix docs)
 #define BRIGHTNESS 20
 
