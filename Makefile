@@ -48,8 +48,7 @@ ota-upload:
 	SIZE=$$(stat -f%z "$$BIN" 2>/dev/null || stat -c%s "$$BIN"); \
 	echo "Firmware: $$BIN ($$SIZE bytes)"; \
 	curl --fail-with-body --progress-bar -H "Expect:" -H "X-Firmware-Size: $$SIZE" \
-		-F "firmware=@$$BIN" "http://$(OTA_HOST)/api/ota"; \
-	echo ""
+		-F "firmware=@$$BIN" "http://$(OTA_HOST)/api/ota" && echo ""
 
 update:
 	@${hr}
