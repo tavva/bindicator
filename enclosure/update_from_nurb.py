@@ -25,6 +25,18 @@ ASSEMBLED = OUT / "assembled"
 STEP_TIMESTAMP = datetime(2000, 1, 1)  # fixed, so an unchanged part gives an unchanged file
 
 
+def active_part_names():
+    """Return the set of non-archived part names in the nurb project."""
+    try:
+        with urllib.request.urlopen(f"{NURB_URL}/api/projects/{PROJECT_ID}", timeout=30) as response:
+            project = json.load(response)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"nurb refused to list the project: {error.read().decode()}")
+    except urllib.error.URLError as error:
+        sys.exit(f"Can't reach nurb at {NURB_URL} ({error.reason}). Open the nurb app and try again.")
+    return {part["name"] for part in project.get("parts", []) if not part.get("archived")}
+
+
 def copy_design(target):
     """Have nurb write the project's part files, shared sizes and measurements into an empty folder."""
     request = urllib.request.Request(
@@ -58,9 +70,15 @@ def render_sizes(design, case_params):
 
 
 def main():
+    active_parts = active_part_names()
     with tempfile.TemporaryDirectory() as scratch:
         design = Path(scratch) / "design"
         copy_design(design)
+
+        # Drop archived parts before building or copying into design/.
+        for path in list((design / "parts").glob("*.py")):
+            if path.stem not in active_parts:
+                path.unlink()
 
         # Everything is built before design/ or out/ is touched, so a failed build changes neither.
         built = {path.stem: builder.build(path)[:2] for path in sorted((design / "parts").glob("*.py"))}
@@ -69,6 +87,7 @@ def main():
         shutil.rmtree(DESIGN, ignore_errors=True)
         shutil.copytree(design, DESIGN, ignore=shutil.ignore_patterns("__pycache__"))
 
+    shutil.rmtree(ASSEMBLED, ignore_errors=True)
     ASSEMBLED.mkdir(parents=True, exist_ok=True)
     assembly, _ = built.pop(ASSEMBLY)
     placed = assembly._nurb_scene.statics
@@ -81,6 +100,12 @@ def main():
         export(shape, name)
         size = shape.bounding_box().size
         print(f"{name:26s} {size.X:5.1f} x {size.Y:5.1f} x {size.Z:5.1f} mm  {shape.volume:9.1f} mm3")
+
+    # Remove stale STL/STEP exports for archived or deleted parts.
+    keep_stems = set(built) | {"assembly"}
+    for stale in list(OUT.glob("*.stl")) + list(OUT.glob("*.step")):
+        if stale.stem not in keep_stems:
+            stale.unlink()
 
 
 if __name__ == "__main__":
