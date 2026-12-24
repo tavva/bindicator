@@ -51,15 +51,26 @@ const uint8_t Renderer::completeImage_[8][8] = {
     {0,0,1,1,1,1,0,0}
 };
 
-const uint8_t Renderer::winkImage_[8][8] = {
-    {0,0,1,1,1,1,0,0},
-    {0,1,0,0,0,0,1,0},
-    {1,0,1,0,0,0,0,1},
+const uint8_t Renderer::smileyOpenImage_[8][8] = {
+    {0,0,0,0,0,0,0,0},
+    {0,1,1,0,0,1,1,0},
+    {0,1,1,0,0,1,1,0},
+    {0,0,0,0,0,0,0,0},
     {1,0,0,0,0,0,0,1},
-    {1,0,1,0,0,1,0,1},
-    {1,0,0,1,1,0,0,1},
     {0,1,0,0,0,0,1,0},
-    {0,0,1,1,1,1,0,0}
+    {0,0,1,1,1,1,0,0},
+    {0,0,0,0,0,0,0,0}
+};
+
+const uint8_t Renderer::winkImage_[8][8] = {
+    {0,0,0,0,0,0,0,0},
+    {0,1,1,0,0,0,0,0},
+    {0,1,1,0,0,1,1,0},
+    {0,0,0,0,0,0,0,0},
+    {1,0,0,0,0,0,0,1},
+    {0,1,0,0,0,0,1,0},
+    {0,0,1,1,1,1,0,0},
+    {0,0,0,0,0,0,0,0}
 };
 
 Renderer::Renderer(Display& display, Clock& clock)
@@ -222,15 +233,26 @@ void Renderer::renderIdle() {
         return;
     }
 
+    uint8_t brightness = 255;
+    if (elapsed < WINK_FADE_IN_MS) {
+        // Minimum visible floor so the very first frame is already lit
+        brightness = static_cast<uint8_t>(40u + (215u * elapsed) / WINK_FADE_IN_MS);
+    } else if (elapsed >= WINK_FADE_OUT_START_MS) {
+        uint32_t fadeElapsed = elapsed - WINK_FADE_OUT_START_MS;
+        uint32_t fadeDuration = WINK_TOTAL_MS - WINK_FADE_OUT_START_MS;
+        brightness = static_cast<uint8_t>((255u * (fadeDuration - fadeElapsed)) / fadeDuration);
+    }
+
     const uint8_t (*bitmap)[8] =
         (elapsed >= WINK_OPEN_BEFORE_MS && elapsed < WINK_CLOSED_END_MS)
             ? winkImage_
-            : completeImage_;
+            : smileyOpenImage_;
 
+    Colour colour = scaleColour(SMILEY_YELLOW, brightness);
     for (int row = 0; row < 8; row++) {
         for (int col = 0; col < 8; col++) {
             if (bitmap[row][col] == 1) {
-                display_.setPixel(col, row, SMILEY_YELLOW);
+                display_.setPixel(col, row, colour);
             }
         }
     }

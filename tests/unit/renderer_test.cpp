@@ -217,26 +217,28 @@ TEST_F(RendererTest, IdleWinkShowsSmileyWinksThenReturnsBlank) {
     renderer.render();
     EXPECT_FALSE(hasAnyPixelSet());
 
-    // Trigger wink: both eyes open initially (col=2,row=2 and col=5,row=2)
+    // Trigger wink: both 2x2 eyes open initially (top rows at row=1, cols 1-2 and 5-6)
     renderer.triggerWink();
     renderer.render();
-    EXPECT_GT(display.pixels[2][2].r, 0u);
+    EXPECT_GT(display.pixels[1][1].r, 0u);
+    EXPECT_GT(display.pixels[1][5].r, 0u);
     EXPECT_GT(display.pixels[2][5].r, 0u);
 
-    // Mid-animation (~900ms): right eye closes (wink!)
-    clock.advanceMs(900);
+    // Mid-animation (~950ms): right eye closes to horizontal bar (row=1 off, row=2 on)
+    clock.advanceMs(950);
     renderer.render();
-    EXPECT_GT(display.pixels[2][2].r, 0u);
-    EXPECT_EQ(display.pixels[2][5].r, 0u);
+    EXPECT_GT(display.pixels[1][1].r, 0u);
+    EXPECT_EQ(display.pixels[1][5].r, 0u);
+    EXPECT_GT(display.pixels[2][5].r, 0u);
 
-    // After wink (~1400ms): both eyes open again
+    // After wink (~1450ms): both 2x2 eyes open again
     clock.advanceMs(500);
     renderer.render();
-    EXPECT_GT(display.pixels[2][2].r, 0u);
-    EXPECT_GT(display.pixels[2][5].r, 0u);
+    EXPECT_GT(display.pixels[1][1].r, 0u);
+    EXPECT_GT(display.pixels[1][5].r, 0u);
 
-    // Past total duration (~2300ms): screen returns blank
-    clock.advanceMs(900);
+    // Past total duration (~2400ms): screen returns blank
+    clock.advanceMs(950);
     renderer.render();
     EXPECT_FALSE(hasAnyPixelSet());
 }

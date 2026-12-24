@@ -53,9 +53,11 @@ private:
     static const uint32_t LOADING_STEP_INTERVAL_MS = 80;   // 24 steps = ~1.92s/rev
     static const uint32_t PULSE_PERIOD_MS = 3000;          // 3-second pulse
     static const uint32_t BIN_CYCLE_INTERVAL_MS = 3000;
-    static const uint32_t WINK_OPEN_BEFORE_MS = 700;
-    static const uint32_t WINK_CLOSED_END_MS = 1200;
-    static const uint32_t WINK_TOTAL_MS = 2200;
+    static const uint32_t WINK_FADE_IN_MS = 250;
+    static const uint32_t WINK_OPEN_BEFORE_MS = 750;
+    static const uint32_t WINK_CLOSED_END_MS = 1250;
+    static const uint32_t WINK_FADE_OUT_START_MS = 1850;
+    static const uint32_t WINK_TOTAL_MS = 2300;
 
     // Colour constants (full 0-255 RGB; hardware brightness handled by Display)
     static const Colour ERROR_RED;
@@ -71,6 +73,7 @@ private:
     static const uint8_t exclamation_[8][8];
     static const uint8_t binImage_[8][8];
     static const uint8_t completeImage_[8][8];
+    static const uint8_t smileyOpenImage_[8][8];
     static const uint8_t winkImage_[8][8];
 
     static Colour scaleColour(const Colour& c, uint8_t brightness);
